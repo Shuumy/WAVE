@@ -193,7 +193,11 @@ const Player = (() => {
     console.error('Audio error:', event);
     setMediaPlaybackState('none');
     clearNativePlayback();
-    emit('error', { message: 'Erreur de lecture audio' });
+    if (!pendingId && currentTrack && audio.error) {
+      isPlaying=false;
+      emit('statechange',{playing:false});
+      emit('error',{message:'Erreur de lecture audio',track:currentTrack});
+    }
   });
 
   function on(event, callback) {
@@ -232,7 +236,10 @@ const Player = (() => {
       if (track) DB.addRecent(track.id).catch(() => {});
       return true;
     } catch (err) {
-      if (request === requestId) emit('error', { message: err.message === 'Fichier audio introuvable' ? err.message : 'Impossible de lire ce morceau', track });
+      if (request === requestId) {
+        queueIndex=queue.findIndex(t=>t.id===currentTrack?.id);
+        emit('error', {message:err.message==='Fichier audio introuvable'?err.message:'Impossible de lire ce morceau',track});
+      }
       return false;
     } finally {
       if (request === requestId) pendingId = null;
@@ -337,7 +344,7 @@ const Player = (() => {
     if (queueIndex + 1 < queue.length) queueIndex++;
     else if (repeat === 'all') queueIndex = 0;
     else { pause(); return; }
-    play(queue[queueIndex]);
+    return play(queue[queueIndex]);
   }
 
   function prev() {
@@ -348,7 +355,7 @@ const Player = (() => {
     if (queue.length === 0) return;
     queueIndex--;
     if (queueIndex < 0) queueIndex = repeat === 'all' ? queue.length - 1 : 0;
-    play(queue[queueIndex]);
+    return play(queue[queueIndex]);
   }
 
   function toggleShuffle() {

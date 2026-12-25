@@ -1,6 +1,7 @@
 // WAVE service worker — fichiers de l'application disponibles hors ligne.
-const CACHE_NAME = 'wave-v45';
+const CACHE_NAME = 'wave-v47';
 const ASSETS = [
+  './css/discovery.css', './css/collection.css',
   './css/listening.css', './js/listening.js',
   './js/info-theme.js',
   './css/interface.css',

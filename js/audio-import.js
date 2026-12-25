@@ -76,18 +76,19 @@
         services = data.providers;
         for (const option of form.elements.provider.options) {
           const service = services.find(p => p.value === option.value);
-          option.disabled = !service?.configured;
+          option.hidden = option.disabled = !service?.configured;
           option.textContent = `${service?.label || option.textContent.split(' — ')[0]}${option.disabled ? ' — indisponible' : ''}`;
         }
         if (!selectedConfigured()) form.elements.provider.value = services.find(p => p.configured)?.value || '';
-        const missing = services.filter(p => p.value && !p.configured).map(p => p.label);
-        providerStatus.textContent = missing.length
-          ? `${missing.join(' et ')} indisponible${missing.length > 1 ? 's' : ''} : aucun serveur configuré pour WAVE. Leur sélection est désactivée.`
-          : 'Services configurés. La récupération reste soumise à leur disponibilité.';
-        if (!selectedConfigured()) providerStatus.textContent = 'Le téléchargement par lien est indisponible. Tu peux importer un fichier audio depuis ton appareil.';
+        const single = services.filter(p => p.configured).length <= 1;
+        form.elements.provider.hidden = single;
+        const label = form.querySelector?.('label[for="audioLinkProvider"]');
+        if (label) label.hidden = single;
+        providerStatus.textContent = selectedConfigured() ? '' : 'Import par lien indisponible.';
+        refresh.hidden = selectedConfigured();
         clearResult();
       } catch {
-        providerStatus.textContent = 'Impossible de vérifier les services audio. Réessaie la vérification.';
+        providerStatus.textContent = 'Import par lien indisponible.';
         refresh.hidden = false;
       } finally { updateControls(); }
     };
