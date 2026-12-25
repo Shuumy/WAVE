@@ -4,8 +4,8 @@ const WaveI18n = (() => {
   const sources = new WeakMap();
   const protectedContent = '.track-title,.track-artist,.playlist-card-name,.options-track-name,.options-track-artist,.organizer-track,.rating-track,#playlistNameSpan,#playlistCompactName,#playerTitle,#playerArtist,#nowPlayingTitle,#nowPlayingArtist,input,textarea,[translate="no"],.motion-frame';
   // Deliberate allowlist: never walk and replace arbitrary text throughout the app.
-  const chrome = '.nav-btn span,.view-title,.section-title,.tab-btn,.empty-state,.sort-pill span,.sort-sheet h3,.sort-sheet-option,.shuffle-section-btn,.settings-header h3,.settings-entry strong,.settings-theme-choice,.settings-legal-link,.settings-back,#settingsPanelTitle,.dropzone-text,.dropzone-or,.import-btn,.organizer-head button,.organizer-head h3,.organizer-foot button,.playlist-back-btn,#playlistShuffleBtn,#playlistAddTracksBtn,.options-item-label,.modal-header h3,.modal-create-btn,.confirm-yes,.confirm-no,.rating-actions button,.rating-dialog h2,[data-i18n]';
-  const aliases = { '‹ Retour':'Retour','Lire en aléatoire':'Aléatoire','Personnalisé':'Tri personnalisé','Ordre personnalisé':'Tri personnalisé','Renommer la playlist':'Renommer','Supprimer la playlist':'Supprimer','Modifier le titre':'Titre','Modifier l’artiste':'Artiste','Enregistrer':'Sauvegarder','Nom de la playlist:':'Nouvelle playlist','Trier les morceaux':'Trier','Rechercher dans la bibliothèque':'Rechercher dans la bibliothèque...','Rechercher sur YouTube':'Rechercher sur YouTube...','Lancer la recherche YouTube':'Rechercher','Favori':'Favoris','Ajouter à une playlist':'Ajouter des morceaux' };
+  const chrome = '.nav-btn span,.view-title,.section-title,.tab-btn,.empty-state,.sort-pill span,.sort-sheet h3,.sort-sheet-option,.shuffle-section-btn,.settings-header h3,.settings-entry strong,.settings-theme-choice,.settings-legal-link,.settings-back,#settingsPanelTitle,.dropzone-text,.dropzone-or,.import-btn,.organizer-head button,.organizer-head h3,.organizer-foot button,.playlist-back-btn,#playlistShuffleBtn,#playlistAddTracksBtn,.options-item-label,.modal-header h3,.modal-create-btn,.confirm-yes,.confirm-no,.rating-actions button,.rating-dialog h2,#ytStatus,.report-actions button,[data-i18n]';
+  const aliases = { 'Choisir les fichiers':'Choisir des fichiers','Lire':'Lecture','Écouter':'Lecture','Lecture aléatoire':'Aléatoire','Nom de la playlist:':'Nom de la playlist','Retour aux playlists':'Retour','‹ Retour':'Retour','Lire en aléatoire':'Aléatoire','Personnalisé':'Tri personnalisé','Ordre personnalisé':'Tri personnalisé','Renommer la playlist':'Renommer','Supprimer la playlist':'Supprimer','Modifier le titre':'Titre','Modifier l’artiste':'Artiste','Enregistrer':'Sauvegarder','Trier les morceaux':'Trier','Rechercher dans la bibliothèque':'Rechercher dans la bibliothèque...','Rechercher sur YouTube':'Rechercher sur YouTube...','Lancer la recherche YouTube':'Rechercher','Favori':'Favoris','Ajouter à une playlist':'Ajouter des morceaux' };
   function resolve(code) {
     if (typeof code !== 'string') return null;
     code = code.replace(/_/g,'-').toLowerCase();
@@ -29,10 +29,19 @@ const WaveI18n = (() => {
   }
   function t(source) {
     if (typeof source !== 'string') return source;
+    if (locale==='fr') return source;
     const trimmed = source.trim();
     const key = Object.hasOwn(aliases,trimmed) ? aliases[trimmed] : trimmed;
     const catalog = WaveLocales.catalogs[locale];
     return Object.hasOwn(catalog,key) ? catalog[key] : source;
+  }
+  function trackCount(n) {
+    const number = new Intl.NumberFormat(locale).format(n);
+    const plural = new Intl.PluralRules(locale).select(n);
+    if (locale==='ar') return number+' '+({zero:'مقطع',one:'مقطع',two:'مقطعان',few:'مقاطع',many:'مقطعًا',other:'مقطع'}[plural]);
+    if (locale==='ru' && plural==='few') return number+' трека';
+    const gap=/^(ja|ko|zh-)/.test(locale)?'':' ';
+    return number+gap+t(plural==='one'?'morceau':'morceaux');
   }
   function translateNode(node) {
     const parent = node.parentElement;
@@ -142,5 +151,5 @@ const WaveI18n = (() => {
     });
     host.replaceChildren(description,search,list,status); apply(host);
   }
-  return { init,t,apply,renderPicker,setLanguage,resolve,deviceLocale,get locale() { return locale; },get preference() { return preference; } };
+  return { init,t,trackCount,apply,renderPicker,setLanguage,resolve,deviceLocale,get locale() { return locale; },get preference() { return preference; } };
 })();

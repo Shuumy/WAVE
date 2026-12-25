@@ -39,6 +39,8 @@ const WaveMotion = (() => {
       if (el.hidden || el.matches('.view:not(.active)')) return null;
       const clone = el.cloneNode(false);
       if (el.id || el.matches('.top-bar, .view-title, .library-tabs')) clone.style.display = getComputedStyle(el).display;
+      // Keep visual selectors without duplicate ids that could hijack live lookups.
+      if (el.id) clone.dataset.frameId=el.id;
       clone.removeAttribute('id'); clone.removeAttribute('autofocus');
       if (el.matches('.track-list,.yt-results') && el.children.length > 20) {
         const rows = el.children;
@@ -69,7 +71,11 @@ const WaveMotion = (() => {
     const compact = copy.querySelector('.playlist-compact-header');
     if (compact) Object.assign(compact.style, { left:'0', right:'0' });
     const scroll = surface.scrollTop;
-    return { frame, mount() { document.body.appendChild(frame); copy.scrollTop = scroll; }, remove() { frame.remove(); } };
+    const horizontal = surface.querySelector('#quickPlaylists')?.scrollLeft || 0;
+    return { frame, mount() { document.body.appendChild(frame); copy.scrollTop = scroll;
+      const strip = copy.querySelector('[data-frame-id="quickPlaylists"]');
+      if (strip) strip.scrollLeft = horizontal;
+    }, remove() { frame.remove(); } };
   }
   let lastRequest = null, animationsInFlight = [];
   function release() {
