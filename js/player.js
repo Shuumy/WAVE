@@ -17,6 +17,7 @@ const Player = (() => {
   const fallbackArtwork = new URL('./assets/icons/icon-512-v2.png', window.location.href).href;
 
   let currentTrack = null;
+  let originalOrder = [];
   let queue = [];
   let queueIndex = -1;
   let isPlaying = false;
@@ -36,7 +37,8 @@ const Player = (() => {
     source.connect(audioCtx.destination);
     source.start(0);
     audioCtx.resume().then(() => { audioUnlocked = true; });
-    audio.play().then(() => audio.pause()).catch(() => {});
+    // Never call play().then(pause) on the shared element. A pending
+    // play promise with no source can complete on the first real song.
     document.removeEventListener('touchstart', unlockAudio, true);
     document.removeEventListener('click', unlockAudio, true);
   }
@@ -191,7 +193,11 @@ const Player = (() => {
     console.error('Audio error:', event);
     setMediaPlaybackState('none');
     clearNativePlayback();
-    emit('error', { message: 'Erreur de lecture audio' });
+    if (!pendingId && currentTrack && audio.error) {
+      isPlaying=false;
+      emit('statechange',{playing:false});
+      emit('error',{message:'Erreur de lecture audio',track:currentTrack});
+    }
   });
 
   function on(event, callback) {
@@ -205,7 +211,7 @@ const Player = (() => {
 
   // Ignore late reads: the last selection owns the source and its metadata.
   let requestId = 0, pendingId = null;
-  async function play(track) {
+  async function play(track, startAt = 0) {
     const request = ++requestId;
     pendingId = track?.id ?? null;
     try {
@@ -216,6 +222,7 @@ const Player = (() => {
         const src = URL.createObjectURL(blob);
         const old = audio.src;
         audio.src = src;
+        if (Number.isFinite(startAt) && startAt > 0) audio.currentTime = startAt;
         if (old?.startsWith('blob:')) URL.revokeObjectURL(old);
         currentTrack = track;
         updateMediaMetadata(track);
@@ -229,7 +236,10 @@ const Player = (() => {
       if (track) DB.addRecent(track.id).catch(() => {});
       return true;
     } catch (err) {
-      if (request === requestId) emit('error', { message: err.message === 'Fichier audio introuvable' ? err.message : 'Impossible de lire ce morceau', track });
+      if (request === requestId) {
+        queueIndex=queue.findIndex(t=>t.id===currentTrack?.id);
+        emit('error', {message:err.message==='Fichier audio introuvable'?err.message:'Impossible de lire ce morceau',track});
+      }
       return false;
     } finally {
       if (request === requestId) pendingId = null;
@@ -238,6 +248,7 @@ const Player = (() => {
 
   function discard(id) {
     if (pendingId === id) { requestId++; pendingId = null; }
+    originalOrder = originalOrder.filter(t => t.id !== id);
     queue = queue.filter(t => t.id !== id);
     queueIndex = queue.findIndex(t => t.id === (pendingId || currentTrack?.id));
     if (currentTrack?.id !== id) return;
@@ -304,27 +315,36 @@ const Player = (() => {
   }
 
   function getVolume() { return audio.volume; }
-  function setQueue(tracks, startIndex = 0) { queue = [...tracks]; queueIndex = startIndex; }
-
-  function next() {
-    if (queue.length === 0) return;
-    if (shuffle) {
-      let newIndex;
-      do { newIndex = Math.floor(Math.random() * queue.length); }
-      while (newIndex === queueIndex && queue.length > 1);
-      queueIndex = newIndex;
-    } else {
-      queueIndex++;
-      if (queueIndex >= queue.length) {
-        if (repeat === 'all') queueIndex = 0;
-        else {
-          queueIndex = queue.length - 1;
-          pause();
-          return;
-        }
+  // Randomise once, so the queue, skip and previous always agree.
+  function setQueue(tracks, startIndex = 0) {
+    originalOrder = [...tracks];
+    queue = [...tracks];
+    queueIndex = queue.length ? Math.max(0, Math.min(startIndex, queue.length - 1)) : -1;
+    if (shuffle && queue.length) {
+      [queue[0], queue[queueIndex]] = [queue[queueIndex], queue[0]];
+      queueIndex = 0;
+      for (let i = queue.length - 1; i > 1; i--) {
+        const j = 1 + Math.floor(Math.random() * i);
+        [queue[i], queue[j]] = [queue[j], queue[i]];
       }
     }
-    play(queue[queueIndex]);
+    emit('queuechange');
+  }
+
+  function upcoming() { return queue.slice(queueIndex + 1); }
+  function choose(id) {
+    const index = queue.findIndex(track => track.id === id);
+    if (index < 0) return;
+    queueIndex = index;
+    return play(queue[index]);
+  }
+
+  function next() {
+    if (!queue.length) return;
+    if (queueIndex + 1 < queue.length) queueIndex++;
+    else if (repeat === 'all') queueIndex = 0;
+    else { pause(); return; }
+    return play(queue[queueIndex]);
   }
 
   function prev() {
@@ -335,11 +355,13 @@ const Player = (() => {
     if (queue.length === 0) return;
     queueIndex--;
     if (queueIndex < 0) queueIndex = repeat === 'all' ? queue.length - 1 : 0;
-    play(queue[queueIndex]);
+    return play(queue[queueIndex]);
   }
 
   function toggleShuffle() {
     shuffle = !shuffle;
+    const id = pendingId || currentTrack?.id;
+    setQueue(originalOrder,originalOrder.findIndex(t => t.id === id));
     emit('shufflechange', { shuffle });
     return shuffle;
   }
@@ -416,7 +438,9 @@ const Player = (() => {
     seekRelative,
     setVolume,
     getVolume,
-    setQueue,
+    setQueue, upcoming, choose,
+    position: () => ({currentTime:audio.currentTime, duration:audio.duration || 0}),
+    updateMediaMetadata,
     next,
     prev,
     toggleShuffle,

@@ -7,7 +7,7 @@
   let draftRating = null;
   let refreshPending = false;
 
-  const format = value => Number(value).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+  const format = value => Number(value).toLocaleString(document.documentElement.lang || 'fr', { maximumFractionDigits: 1 });
   window.WaveRatings = { getValue:id => ratings.get(id), open:openModal, decorate:decorateTracks };
 
   async function loadRatings() {
@@ -27,7 +27,10 @@
         <img class="rating-artwork" alt="">
         <h2 id="ratingTitle">Noter ce morceau</h2>
         <p class="rating-track"></p>
-        <div class="rating-choices" role="radiogroup" aria-label="Note sur 5"></div>
+        <div class="rating-choices" dir="ltr">
+            <div class="rating-stars" aria-hidden="true"></div>
+            <input type="range" min="0" max="5" step="0.5" aria-label="Note sur 5">
+          </div>
         <output class="rating-output">Aucune note</output>
         <div class="rating-actions">
           <button type="button" class="rating-delete">Supprimer la note</button>
@@ -37,6 +40,17 @@
     document.body.appendChild(modal);
     modal.addEventListener('click', event => {
       if (event.target === modal || event.target.closest('.rating-close')) closeModal();
+    });
+    const slider = modal.querySelector('input');
+    slider.addEventListener('input', () => {
+      draftRating = slider.valueAsNumber || null;
+      renderChoices();
+    });
+    slider.addEventListener('click', event => {
+      if (!event.detail) return;
+      const rect = slider.getBoundingClientRect();
+      draftRating = Math.max(.5,Math.min(5,Math.ceil(10*(event.clientX - rect.left)/rect.width)/2));
+      renderChoices();
     });
     modal.querySelector('.rating-confirm').addEventListener('click', saveRating);
     modal.querySelector('.rating-delete').addEventListener('click', deleteRating);
@@ -48,24 +62,21 @@
   function renderChoices() {
     const modal = document.getElementById('ratingModal');
     const choices = modal.querySelector('.rating-choices');
-    choices.innerHTML = '';
-    for (let step = 1; step <= 10; step++) {
-      const value = step / 2;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'rating-choice';
-      if (draftRating !== null && value <= draftRating) button.classList.add('selected');
-      button.setAttribute('role', 'radio');
-      button.setAttribute('aria-checked', String(draftRating === value));
-      button.setAttribute('aria-label', `Noter ${format(value)} sur 5`);
-      button.title = `${format(value)} / 5`;
-      button.textContent = step % 2 ? '◐' : '★';
-      button.addEventListener('click', () => {
-        draftRating = value;
-        renderChoices();
-      });
-      choices.appendChild(button);
+    const range = choices.querySelector('input');
+    range.value = draftRating ?? 0;
+    range.setAttribute('aria-valuetext',format(range.value)+' / 5');
+    const stars = choices.querySelector('.rating-stars');
+    if (!stars.children.length) {
+      for (let i=0; i<5; i++) {
+        const star = document.createElement('span');
+        star.textContent = '★';
+        stars.append(star);
+      }
     }
+    [...stars.children].forEach((star,i) => {
+      star.style.setProperty('--fill',Math.max(0,Math.min(1,(draftRating || 0)-i))*100+'%');
+    });
+    modal.querySelector('.rating-confirm').disabled = draftRating === null;
     modal.querySelector('.rating-output').textContent = draftRating === null
       ? 'Aucune note'
       : `★ ${format(draftRating)} / 5`;
@@ -81,11 +92,11 @@
     const modal = document.getElementById('ratingModal');
     modal.querySelector('.rating-track').textContent = `${track.artist || 'Artiste inconnu'} — ${track.title || 'Sans titre'}`;
     const artwork = modal.querySelector('.rating-artwork');
-    artwork.src = track.coverArt || './assets/icons/icon-192-v2.png';
+    artwork.src = generateArtwork(track);
     artwork.alt = `Pochette de ${track.title || 'ce morceau'}`;
     renderChoices();
     modal.hidden = false;
-    modal.querySelector('.rating-choice')?.focus();
+    modal.querySelector('input')?.focus();
   }
 
   function closeModal() {
@@ -120,7 +131,7 @@
       let button = row.querySelector('.track-rating-badge');
       const value = ratings.get(row.dataset.trackId);
       if (value === undefined) { button?.remove(); return; }
-      const actions = row.querySelector('.track-actions');
+      const actions = row.querySelector('.track-info');
       if (!actions) return;
       if (!button) {
         button = document.createElement('button');
@@ -130,7 +141,7 @@
           event.stopPropagation();
           openModal(row.dataset.trackId);
         });
-        actions.insertBefore(button, actions.firstChild);
+        actions.appendChild(button);
       }
       const label = `Note ${format(value)} sur 5. Modifier.`;
       if (button.textContent !== `★ ${format(value)}`) button.textContent = `★ ${format(value)}`;
