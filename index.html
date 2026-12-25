@@ -72,6 +72,7 @@
   <link rel="stylesheet" href="./css/ratings.css">
   <link rel="stylesheet" href="./css/interface.css">
   <link rel="stylesheet" href="./css/listening.css">
+  <link rel="stylesheet" href="./css/collection.css">
 </head>
 <body>
   <div id="app" class="no-player">
@@ -127,12 +128,7 @@
       <!-- ACCUEIL -->
       <section class="view active" id="viewHome">
         <h2 class="view-title">Accueil</h2>
-        <div id="recentSection" class="section">
-          <h3 class="section-title">Récemment joués</h3>
-          <div class="track-list" id="recentTracks">
-            <p class="empty-state">Aucun morceau joué récemment.</p>
-          </div>
-        </div>
+        <div id="homeContent"></div>
       </section>
 
       <!-- RECHERCHER -->
@@ -156,7 +152,7 @@
         <h2 class="view-title">Bibliothèque</h2>
         <div class="search-bar library-search-bar" id="librarySearchBar" style="margin-bottom:16px">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" id="librarySearchInput" placeholder="Rechercher dans la bibliothèque..." aria-label="Rechercher dans la bibliothèque" autocomplete="off" maxlength="200">
+          <input type="search" id="librarySearchInput" placeholder="Titre, artiste ou album" aria-label="Rechercher dans la bibliothèque" autocomplete="off" maxlength="200">
           <button class="library-search-clear" id="librarySearchClear" hidden aria-label="Effacer">✕</button>
         </div>
         <div class="library-tabs">
@@ -337,6 +333,14 @@
     <div id="queueItems"></div>
   </dialog>
 
+  <dialog id="nameSheet" aria-labelledby="nameHeading">
+    <form method="dialog">
+      <h2 id="nameHeading" data-i18n>Nouvelle playlist</h2>
+      <input id="nameInput" maxlength="100" required placeholder="Nom de la playlist" aria-label="Nom de la playlist" autocomplete="off" enterkeyhint="done">
+      <div><button type="button" id="cancelName" data-i18n>Annuler</button>
+        <button id="submitName" class="import-btn" data-i18n>Créer</button></div>
+    </form>
+  </dialog>
   <!-- Track Options Sheet -->
   <div class="options-overlay" id="optionsOverlay" hidden>
     <div class="options-sheet" id="optionsSheet" role="dialog" aria-modal="true" aria-labelledby="optionsTitle">

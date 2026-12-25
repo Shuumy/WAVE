@@ -165,12 +165,26 @@
   async function toggleFavorite(id) {
     const active = await DB.toggleFavorite(id);
     if (active) favoriteIds.add(id); else favoriteIds.delete(id);
+    const update=(btn,cls)=>{
+      btn.classList.toggle(cls,active);
+      btn.querySelector('svg').setAttribute('fill',active?'currentColor':'none');
+      btn.setAttribute('aria-label',active?'Retirer des favoris':'Ajouter aux favoris');
+    };
+    $$(`.track-item[data-track-id="${CSS.escape(id)}"] .fav-btn`).forEach(btn=>update(btn,'fav-active'));
+    if (Player.getCurrentTrack()?.id===id) {
+      update(playerFavorite,'active'); update(nowPlayingFav,'active');
+    }
+    if (!active && $('#viewLibrary').classList.contains('active') && $('[data-tab=favorites]').classList.contains('active')) refreshLibraryView();
     return active;
+  }
+  async function favoriteAction(id) {
+    showToast(await toggleFavorite(id) ? 'Ajouté aux favoris' : 'Retiré des favoris');
   }
 
   // ===== Shuffle Play =====
   function shufflePlay(tracks) {
     if (!tracks || !tracks.length) { showToast('Aucun morceau à lire'); return; }
+    if (ytMode) exitYTMode();
     if (!shuffleActive) {
       shuffleActive = Player.toggleShuffle();
       btnShuffle.classList.toggle('active', shuffleActive);
@@ -463,6 +477,7 @@
     if (librarySort.key === 'rating' || playlistSort.key === 'rating') refreshLibraryView();
   });
   function renderSortRow(container, sortState, onSortChange, playlist = null, visibleTracks = []) {
+    if (!visibleTracks.length) return;
     const st = sortState || librarySort;
     const onChange = onSortChange || (() => refreshLibraryView());
     const row = document.createElement('div');
@@ -499,15 +514,32 @@
       document.body.appendChild(overlay);
       sheet.querySelector('button')?.focus();
     });
-    row.appendChild(sort);
+    const selected = SORT_OPTIONS.find(item=>item.key===st.key) || SORT_OPTIONS[0];
+    const label=sort.querySelector('span');
+    label.textContent=selected.label + (selected.key==='custom' ? '' : st.dir==='asc'?' ↑':' ↓');
+    sort.setAttribute('aria-label',WaveI18n.t('Trier')+' : '+WaveI18n.t(selected.label));
+    sort.title=sort.getAttribute('aria-label');
+    row.prepend(sort);
+    if (!playlist) {
+      const shuffle=document.createElement('button');
+      shuffle.className='order-shuffle icon-btn';
+      shuffle.setAttribute('aria-label',WaveI18n.t('Lecture aléatoire'));
+      shuffle.append(btnShuffle.querySelector('svg').cloneNode(true));
+      shuffle.onclick=()=>shufflePlay(visibleTracks);
+      const play=document.createElement('button');
+      play.className='round-play'; play.innerHTML=playSymbol;
+      play.setAttribute('aria-label',WaveI18n.t('Lire'));
+      play.onclick=()=>playOrder(visibleTracks);
+      row.append(shuffle,play);
+    }
     container.insertBefore(row, container.firstChild);
   }
 
   // L'éditeur travaille sur une copie et enregistre seulement à « Sauvegarder ».
   function openTrackOrganizer(playlist, tracks, firstId, isFavorites) {
     if ($('.organizer-overlay')) return;
-    const favoritesView = isFavorites ?? (!playlist && $('.library-tabs .tab-btn.active')?.dataset.tab === 'favorites');
-    const allIds = playlist ? playlist.trackIds.filter(id => findTrack(id)) : tracks.map(t => t.id);
+    const favoritesView = isFavorites ?? (!playlist && $('#viewLibrary').classList.contains('active') && $('.library-tabs .tab-btn.active')?.dataset.tab === 'favorites');
+    const allIds = tracks.map(t => t.id);
     const action = playlist ? 'Retirer de la playlist' : favoritesView ? 'Retirer des favoris' : 'Supprimer de la bibliothèque';
     const ids = [...allIds];
     const selected = new Set(firstId ? [firstId] : []);
@@ -517,7 +549,7 @@
     overlay.innerHTML = `<div class="organizer-panel"><div class="organizer-head">
       <button type="button" class="organizer-cancel">Annuler</button><h3>${playlist ? 'Modifier la playlist' : 'Modifier les morceaux'}</h3>
       <button type="button" class="organizer-save">Sauvegarder</button></div>
-      <p class="organizer-hint">Glisse ☰ pour changer l’ordre. Sélectionne des morceaux pour les retirer.</p>
+      <p class="organizer-hint" data-i18n>${action}</p>
       <div class="organizer-list"></div>
       <div class="organizer-batch">
         <button class="organizer-fav" type="button">+ Favoris</button>
@@ -534,7 +566,7 @@
     const closeOrganizer = () => { dragController.destroy(); WaveMotion.close(overlay, true); };
     const updateSelected = () => {
       remove.disabled = !selected.size;
-      remove.textContent = action + ' (' + selected.size + ')';
+      remove.textContent = WaveI18n.t(playlist || favoritesView ? 'Retirer':'Supprimer')+' (' + selected.size + ')';
       overlay.querySelector('.organizer-batch').hidden = !selected.size;
       overlay.querySelector('.organizer-all').textContent = selected.size === ids.length && ids.length ? 'Tout désélectionner' : 'Tout sélectionner';
     };
@@ -604,8 +636,11 @@
           else await removeFromLibrary(id);
         }
         if (removed.length && !favoritesView) await loadUserTracks();
-        const included = new Set(ids);
-        libraryCustomOrder = [...ids, ...getAllTracks().map(t => t.id).filter(id => !included.has(id))];
+        // A filtered edit only changes the slots of the edited tracks.
+        const scope = new Set(allIds);
+        const base=applySort(getAllTracks(),{key:'custom'}).map(t=>t.id);
+        let cursor=0;
+        libraryCustomOrder = base.map(id=>scope.has(id) && kept.has(id) ? ids[cursor++] : id);
         await DB.setSetting('libraryCustomOrder', libraryCustomOrder);
         librarySort.key = 'custom';
       }
@@ -737,7 +772,12 @@
     addItem('<span class="rating-option-icon" aria-hidden="true">★</span>', 'Noter ce morceau', '', () => window.WaveRatings.open(track.id));
 
     // Retirer de la playlist / Supprimer
-    if (ctx.playlistId) {
+    if (ctx.favorites) {
+      addItem(playerFavorite.querySelector('svg').outerHTML, 'Retirer des favoris','',async()=>{
+        if (favoriteIds.has(track.id)) await toggleFavorite(track.id);
+        refreshAllViews();
+      });
+    } else if (ctx.playlistId) {
       addItem('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
         'Retirer de la playlist', '', async () => {
           await DB.removeTrackFromPlaylist(ctx.playlistId, track.id);
@@ -815,8 +855,8 @@
   function showPlaylistOptions(pl) {
     optionsOverlay.dataset.context = 'playlist';
     optionsArtwork.innerHTML = '';
-    if (pl.coverImage) {
-      const img = document.createElement('img'); img.src = sanitizeURL(pl.coverImage); img.alt = '';
+    {
+      const img = document.createElement('img'); img.src = playlistImage(pl); img.alt = '';
       optionsArtwork.appendChild(img);
     }
     optionsTitle.textContent = pl.name;
@@ -831,7 +871,7 @@
       optionsList.appendChild(button);
     };
     option('Renommer la playlist', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', async () => {
-      const name = validatePlaylistName(prompt('Nouveau nom :', pl.name));
+      const name = await askPlaylistName(pl.name);
       if (!name || name === pl.name) return;
       pl.name = name; await DB.updatePlaylist(pl);
       showToast('Playlist renommée'); renderPlaylistDetail(pl.id);
@@ -982,27 +1022,13 @@
 
     div.querySelector('.fav-btn').addEventListener('click', async (e) => {
       e.stopPropagation();
-      const btn = e.currentTarget;
-      const isFav = await toggleFavorite(track.id);
-      btn.classList.toggle('fav-active', isFav);
-      btn.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-      btn.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-      showToast(isFav ? 'Ajouté aux favoris' : 'Retiré des favoris');
-      const cur = Player.getCurrentTrack();
-      if (cur && cur.id === track.id) {
-        playerFavorite.classList.toggle('active', isFav);
-        playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-        playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-        nowPlayingFav.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    nowPlayingFav.classList.toggle('active', isFav);
-        nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-      }
+      await favoriteAction(track.id);
     });
 
     div.querySelector('.track-options-btn').addEventListener('click', (e) => {
       e.stopPropagation();
       showTrackOptions(track, {
-        playlistId,
+        playlistId, favorites:opts.favorites,
         onRemove: () => {
           wrap.style.cssText = 'transition:opacity .2s,transform .2s;opacity:0;transform:translateX(10px)';
           setTimeout(() => { wrap.remove(); onRemoveFromPlaylist?.(); }, 200);
@@ -1043,7 +1069,7 @@
       playlistModalBody.innerHTML = '<p class="empty-state" style="padding:20px 0;">Aucune playlist.</p>';
     } else {
       pls.forEach(pl => {
-        const opt = document.createElement('div');
+        const opt = document.createElement('button');
         opt.className = 'playlist-option';
         // ⚠️ SÉCURITÉ : pl.name échappé via esc()
         const coverSrc = pl.coverImage ? sanitizeURL(pl.coverImage) || '' : '';
@@ -1067,8 +1093,7 @@
   closePlaylistModal.addEventListener('click', () => { WaveMotion.close(playlistModal); });
   playlistModal.addEventListener('click', (e) => { if (e.target === playlistModal) WaveMotion.close(playlistModal); });
   createPlaylistBtn.addEventListener('click', async () => {
-    const raw = prompt('Nom de la playlist:');
-    const name = validatePlaylistName(raw);
+    const name = await askPlaylistName();
     if (!name) return;
     const pl = await DB.createPlaylist(name);
     if (modalTrackIds?.length) {
@@ -1100,6 +1125,7 @@
   window.addEventListener('resize', scheduleLists);
   function renderTrackList(container, tracks, opts = {}) {
     container.replaceChildren();
+    container.style.paddingBlock='';
     listPainters.delete(container);
     if (!tracks.length) { container.innerHTML = '<p class="empty-state">Aucun morceau trouvé.</p>'; return; }
     const bounded = tracks.length > 100;
@@ -1137,25 +1163,140 @@
   }
 
   // ===== Home View =====
-  async function refreshHomeView() {
-    const recentIds = await DB.getRecent();
-    const rec = $('#recentTracks');
-    if (rec) {
-      const recentTracks = recentIds.map(r => findTrack(r.id)).filter(Boolean).slice(0, 8);
-      if (!recentTracks.length) rec.innerHTML = '<p class="empty-state">Aucun morceau joué récemment.</p>';
-      else renderTrackList(rec, recentTracks, { favorites:false });
+  const playSymbol = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4a1 1 0 0 1 1.5-.86l13 8a1 1 0 0 1 0 1.72l-13 8A1 1 0 0 1 6 20z"/></svg>';
+  function playOrder(tracks,index=0,startAt=0) {
+    if (!tracks.length) return;
+    if (ytMode) exitYTMode();
+    if (shuffleActive) {
+      shuffleActive=Player.toggleShuffle();
+      for (const button of [btnShuffle,npBtnShuffle]) button.classList.remove('active');
     }
-    // Bouton aléatoire dans le titre de section (ajouté une seule fois)
-    const sTitle = document.querySelector('#recentSection .section-title');
-    if (sTitle && !sTitle.querySelector('.shuffle-section-btn')) {
-      const sb = document.createElement('button');
-      sb.className = 'shuffle-section-btn';
-      sb.title = 'Lire en aléatoire';
-      sb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Aléatoire';
-      sb.addEventListener('click', () => shufflePlay(getAllTracks()));
-      sTitle.appendChild(sb);
-    }
+    Player.setQueue(tracks,index);
+    Player.play(tracks[index],startAt);
   }
+  function playlistImage(pl) {
+    return sanitizeURL(pl.coverImage || '') || generateArtwork({id:pl.id,title:pl.name,color:pl.coverColor});
+  }
+  function playlistCard(pl) {
+    const card=document.createElement('button');
+    card.className='playlist-card has-cover';
+    card.dataset.playlistId=pl.id;
+    const time=pl.trackIds.reduce((sum,id)=>sum+(findTrack(id)?.duration || 0),0);
+    card.innerHTML=`<img class="playlist-card-cover-img" loading="lazy" alt="" src="${esc(playlistImage(pl))}">
+      <span class="playlist-card-info">
+        <span class="playlist-card-name" translate="no">${esc(pl.name)}</span>
+        <span class="playlist-card-count">${pl.trackIds.length} ${WaveI18n.t(pl.trackIds.length<=1?'morceau':'morceaux')}${time?' · '+formatTotalDuration(time):''}</span>
+      </span>`;
+    card.onclick=()=>openCollection('playlists',pl.id);
+    return card;
+  }
+  function openCollection(tab='all',id=null) {
+    const fromLibrary=$('#viewLibrary').classList.contains('active');
+    return WaveMotion.navigate(scroller,async frame=>{
+      if (!fromLibrary) {
+        const old=$('.nav-btn.active').dataset.view;
+        viewScrollPositions.set(old,scroller.scrollTop);
+        navBtns.forEach(btn=>btn.classList.toggle('active',btn.dataset.view==='library'));
+        views.forEach(view=>view.classList.toggle('active',view.id==='viewLibrary'));
+        librarySearchQuery=libSearchInput.value='';
+        libSearchClear.hidden=true;
+      }
+      $$('.library-tabs .tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+      if (id) {
+        playlistGridFrame=fromLibrary ? frame : null;
+        playlistGridScroll=fromLibrary ? scroller.scrollTop : 0;
+        playlistSort={ key:'custom', dir:'asc' };
+      }
+      currentPlaylistView=id;
+      await refreshLibraryView();
+      scroller.scrollTop=0;
+      scroller.dispatchEvent(new Event('scroll'));
+    },1);
+  }
+  function askPlaylistName(initial='') {
+    const dialog=$('#nameSheet'), input=$('#nameInput'), save=$('#submitName');
+    $('#nameHeading').textContent=initial?'Renommer la playlist':'Nouvelle playlist';
+    save.textContent=initial?'Enregistrer':'Créer';
+    input.value=initial;
+    dialog.returnValue='';
+    $('#cancelName').onclick=()=>dialog.close();
+    input.oninput=()=>{save.disabled=!validatePlaylistName(input.value);};
+    input.oninput();
+    dialog.querySelector('form').onsubmit=e=>{
+      e.preventDefault();
+      if (!save.disabled) dialog.close('save');
+    };
+    dialog.showModal();
+    input.focus(); input.select();
+    return new Promise(resolve=>dialog.onclose=()=>resolve(dialog.returnValue==='save'?validatePlaylistName(input.value):null));
+  }
+
+  let homeRevision=0;
+  async function refreshHomeView() {
+    const rev=++homeRevision, home=$('#homeContent');
+    const [recent,playlists]=await Promise.all([DB.getRecent(),DB.getPlaylists()]);
+    if (rev!==homeRevision) return;
+    if (!userTracks.length) {
+      home.innerHTML=`<div class="home-empty">
+        <img src="${generateArtwork({id:'wave',color:'#9b4816'})}" alt="">
+        <h3 data-i18n>Ta musique, même hors ligne</h3>
+        <p data-i18n>Ajoute tes premiers morceaux depuis Fichiers.</p>
+        <button class="import-btn" id="homeImport" data-i18n>Choisir les fichiers</button>
+      </div>`;
+      $('#homeImport').onclick=()=>{
+        $('.nav-btn[data-view=import]').click();
+        $('#chooseFilesTab')?.click();
+        fileInput.click();
+      };
+      return;
+    }
+    const played=recent.map(r=>findTrack(r.id)).filter(Boolean).slice(0,8);
+    const newest=getAllTracks().sort((a,b)=>(b.importedAt||0)-(a.importedAt||0));
+    const live=Player.getCurrentTrack();
+    const saved=WaveListening.resume();
+    const track=live || findTrack(saved?.id) || played[0] || newest[0];
+    const start=live ? Player.position().currentTime : saved?.id===track.id ? saved.seconds : 0;
+    const label=live && Player.getIsPlaying()?'En lecture':start>0?'Reprendre':'Écouter';
+    home.innerHTML=`<button id="resumeCard">
+      <img alt="" src="${esc(sanitizeURL(generateArtwork(track)))}">
+      <span class="resume-copy">
+        <small><span data-i18n>${label}</span>${start?' · '+formatDuration(start):''}</small>
+        <strong translate="no">${esc(track.title)}</strong><span translate="no">${esc(track.artist)}</span>
+      </span>
+      <span class="round-play">${playSymbol}</span>
+    </button>
+    <div class="section" id="shortcuts" hidden>
+      <h3 class="section-title">Playlists</h3><div id="quickPlaylists"></div>
+    </div>
+    <div class="section" id="recentSection" hidden>
+      <h3 class="section-title">Récemment joués</h3><div class="track-list" id="recentTracks"></div>
+    </div>
+    <div class="section">
+      <div class="added-header"><h3 class="section-title">Ajouts récents</h3>
+        <button id="seeLibrary" data-i18n>Voir tout</button>
+      </div>
+      <div class="track-list" id="newTracks"></div>
+    </div>`;
+    $('#resumeCard').onclick=()=>{
+      if (!ytMode && Player.getCurrentTrack()?.id===track.id) {
+        if (Player.getIsPlaying()) $('#expandPlayer').click();
+        else Player.togglePlay();
+      } else playOrder(newest,newest.findIndex(item=>item.id===track.id),start);
+    };
+    $('#seeLibrary').onclick=()=>openCollection();
+    if (playlists.length) {
+      $('#shortcuts').hidden=false;
+      $('#quickPlaylists').append(...playlists.slice(0,6).map(playlistCard));
+    }
+    if (played.length) {
+      $('#recentSection').hidden=false;
+      renderTrackList($('#recentTracks'),played,{favorites:false});
+    }
+    renderTrackList($('#newTracks'),newest.slice(0,6),{favorites:false});
+  }
+  Player.on('statechange',()=>{
+    if ($('#viewHome').classList.contains('active')) refreshHomeView();
+  });
 
   // ===== Library View =====
   // Wiring search bar
@@ -1191,14 +1332,6 @@
       content.innerHTML = '<div class="track-list" id="libraryTracks"></div>';
       const tracks = applySort(searchFilter(userTracks, librarySearchQuery));
       renderSortRow(content, librarySort, () => refreshLibraryView(), null, tracks);
-      if (tracks.length) {
-        const sb = document.createElement('button');
-        sb.className = 'shuffle-section-btn';
-        sb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Lire en aléatoire';
-        sb.style.marginBottom = '12px';
-        sb.addEventListener('click', () => shufflePlay(tracks));
-        content.insertBefore(sb, $('#libraryTracks'));
-      }
       const c = $('#libraryTracks');
       if (!tracks.length) c.innerHTML = `<p class="empty-state">${librarySearchQuery ? 'Aucun résultat.' : 'Aucun morceau importé.'}</p>`;
       else renderTrackList(c, tracks);
@@ -1206,14 +1339,6 @@
       content.innerHTML = '<div class="track-list" id="libraryTracks"></div>';
       const tracks = applySort(searchFilter(userTracks.filter(t => favoriteIds.has(t.id)), librarySearchQuery));
       renderSortRow(content, librarySort, () => refreshLibraryView(), null, tracks);
-      if (tracks.length) {
-        const sb = document.createElement('button');
-        sb.className = 'shuffle-section-btn';
-        sb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Lire en aléatoire';
-        sb.style.marginBottom = '12px';
-        sb.addEventListener('click', () => shufflePlay(tracks));
-        content.insertBefore(sb, $('#libraryTracks'));
-      }
       const c = $('#libraryTracks');
       if (!tracks.length) c.innerHTML = `<p class="empty-state">${librarySearchQuery ? 'Aucun résultat.' : 'Aucun favori.'}</p>`;
       else renderTrackList(c, tracks, { favorites:true });
@@ -1224,58 +1349,18 @@
   }
 
   async function renderPlaylistsGrid() {
-    const content = $('#libraryContent');
-    const pls = await DB.getPlaylists();
-    if (currentPlaylistView || $('.library-tabs .tab-btn.active')?.dataset.tab !== 'playlists') return;
-    if (!pls.length) {
-      content.innerHTML = `<div style="text-align:center;padding:40px 20px"><p class="empty-state">Aucune playlist.</p><button class="import-btn" id="createPlaylistFromLib" style="margin-top:16px">+ Nouvelle playlist</button></div>`;
-      $('#createPlaylistFromLib').addEventListener('click', async () => {
-        const raw = prompt('Nom de la playlist:');
-        const n = validatePlaylistName(raw);
-        if (!n) return;
-        await DB.createPlaylist(n); showToast('Playlist créée'); renderPlaylistsGrid();
-      });
-      return;
-    }
-
-    // ⚠️ SÉCURITÉ : pl.name et pl.coverColor passent par esc()
-    let html = '<div class="playlists-grid">';
-    pls.forEach(pl => {
-      const tracks = pl.trackIds.map(id => findTrack(id)).filter(Boolean);
-      const total = tracks.reduce((s,t) => s + (t.duration||0), 0);
-      const coverSrc = pl.coverImage ? sanitizeURL(pl.coverImage) || '' : '';
-      const hasCover = !!coverSrc;
-      html += `<div class="playlist-card${hasCover ? ' has-cover' : ''}" style="background:${esc(pl.coverColor)}" data-playlist-id="${esc(pl.id)}">
-        ${hasCover ? `<img class="playlist-card-cover-img" src="${esc(coverSrc)}" alt="">` : ''}
-        <div class="playlist-card-info">
-          <div class="playlist-card-name">${esc(pl.name)}</div>
-          <div class="playlist-card-count">${pl.trackIds.length} morceau${pl.trackIds.length!==1?'x':''} · ${formatTotalDuration(total)}</div>
-        </div>
-      </div>`;
-    });
-    html += '</div><div style="text-align:center;margin-top:20px"><button class="import-btn" id="createPlaylistFromLib">+ Nouvelle playlist</button></div>';
-    content.innerHTML = html;
-    content.querySelectorAll('.playlist-card').forEach(card => {
-      card.addEventListener('click', async (e) => {
-        const scroller = $('.main-content');
-        await WaveMotion.navigate(scroller, async frame => {
-          playlistGridScroll = scroller.scrollTop;
-          playlistGridFrame = frame;
-          currentPlaylistView = card.dataset.playlistId;
-          await refreshLibraryView();
-          scroller.scrollTop = 0;
-          scroller.dispatchEvent(new Event('scroll'));
-        }, 1);
-      });
-    });
-    $('#createPlaylistFromLib').addEventListener('click', async () => {
-      const raw = prompt('Nom de la playlist:');
-      const n = validatePlaylistName(raw);
-      if (!n) return;
-      await DB.createPlaylist(n); showToast('Playlist créée'); renderPlaylistsGrid();
-    });
+    const content=$('#libraryContent'), playlists=await DB.getPlaylists();
+    if (currentPlaylistView || $('.library-tabs .tab-btn.active')?.dataset.tab!=='playlists') return;
+    content.innerHTML='<button class="import-btn" id="createPlaylistFromLib" data-i18n>+ Nouvelle playlist</button><div class="playlists-grid"></div>';
+    content.querySelector('.playlists-grid').append(...playlists.map(playlistCard));
+    $('#createPlaylistFromLib').onclick=async()=>{
+      const name=await askPlaylistName();
+      if (!name) return;
+      const pl=await DB.createPlaylist(name);
+      await renderPlaylistsGrid();
+      openCollection('playlists',pl.id);
+    };
   }
-
   async function renderPlaylistDetail(plId) {
     const pl = await DB.getPlaylist(plId);
     if (currentPlaylistView !== plId) return;
@@ -1283,7 +1368,7 @@
     const content = $('#libraryContent');
     const tracks = pl.trackIds.map(id => findTrack(id)).filter(Boolean);
     const totalSec = tracks.reduce((s,t) => s + (t.duration||0), 0);
-    const coverSrc = pl.coverImage ? sanitizeURL(pl.coverImage) || '' : '';
+    const coverSrc = playlistImage(pl);
     const safeColor = /^#[0-9a-f]{6}$/i.test(pl.coverColor) ? pl.coverColor : '#555555';
     const palette = WavePlaylistColors.fromHex(safeColor);
     const scroller = content.closest('.main-content');
@@ -1297,50 +1382,42 @@
 
     // ⚠️ SÉCURITÉ : esc() sur pl.name, esc() sur coverSrc
     content.innerHTML = `
-      <div class="playlist-compact-header" id="playlistCompactHeader" aria-hidden="true">
-        <button type="button" id="playlistCompactBack" aria-label="Retour aux playlists"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg></button>
-        <span id="playlistCompactName"></span>
+      <div class="playlist-compact-header" id="playlistCompactHeader">
+        <button type="button" id="playlistCompactBack" aria-label="Retour aux playlists"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <span id="playlistCompactName" translate="no"></span>
+        <button class="playlist-menu-btn icon-btn" id="playlistMenuBtn" aria-label="Options de la playlist"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg></button>
       </div>
       <div class="playlist-hero">
-      <button class="playlist-back-btn" id="playlistBack">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg> Retour
-      </button>
-      <div class="playlist-detail-header">
-        <button type="button" class="playlist-detail-cover" style="background:${safeColor}" id="playlistCoverBtn" aria-label="Changer la pochette de la playlist">
-          ${coverSrc ? `<img src="${esc(coverSrc)}" alt="">` : '&#9835;'}
-          <div class="playlist-cover-overlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
-        </button>
-        <div class="playlist-detail-info">
-          <h3>
-            <span id="playlistNameSpan"></span>
-            <button class="playlist-menu-btn icon-btn" id="playlistMenuBtn" aria-label="Options de la playlist" title="Options"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
-          </h3>
-          <p>${tracks.length} morceau${tracks.length!==1?'x':''} · ${formatTotalDuration(totalSec)}</p>
-          <div class="playlist-detail-actions">
-            <button class="playlist-action-btn" id="playlistShuffleBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg> Aléatoire
-            </button>
-            <button class="playlist-action-btn" id="playlistAddTracksBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Ajouter des morceaux
-            </button>
+        <div class="playlist-detail-header">
+          <button type="button" class="playlist-detail-cover" id="playlistCoverBtn" aria-label="Changer la pochette de la playlist">
+            <img src="${esc(coverSrc)}" alt="">
+            <span class="playlist-cover-overlay" data-i18n>Modifier</span>
+          </button>
+          <div class="playlist-detail-info">
+            <div class="pl-meta">
+              <h3 id="playlistNameSpan" translate="no"></h3>
+              <p>${tracks.length} ${WaveI18n.t(tracks.length<=1?'morceau':'morceaux')}${totalSec?' · '+formatTotalDuration(totalSec):''}</p>
+            </div>
+            <div class="playlist-detail-actions" ${tracks.length?'':'hidden'}>
+              <button class="icon-btn order-shuffle" id="playlistShuffleBtn" aria-label="Lecture aléatoire"></button>
+              <button class="round-play" id="playlistPlayBtn" aria-label="Lire">${playSymbol}</button>
+            </div>
           </div>
         </div>
-      </div></div>
-      <div id="playlistSortZone"></div>
+      </div>
+      <div id="playlistSortZone">
+        <button class="${tracks.length?'add-tracks':'import-btn'}" id="playlistAddTracksBtn" data-i18n>${tracks.length?'+ Ajouter':'+ Ajouter des morceaux'}</button>
+      </div>
       <div class="track-list" id="playlistTracks"></div>`;
 
-    // Injection sécurisée du nom via textContent
+    $('#playlistShuffleBtn').append(btnShuffle.querySelector('svg').cloneNode(true));
     $('#playlistNameSpan').textContent = pl.name;
     $('#playlistCompactName').textContent = pl.name;
 
-    const plTracksContainer = $('#playlistTracks');
-    if (!tracks.length) {
-      plTracksContainer.innerHTML = '<p class="empty-state">Aucun morceau. Clique sur "Ajouter des morceaux".</p>';
-    } else {
-      const sorted = applySort(tracks, playlistSort);
-      renderTrackList(plTracksContainer, sorted, { playlistId: plId, onRemoveFromPlaylist: () => renderPlaylistDetail(plId) });
-    }
-    renderSortRow($('#playlistSortZone'), playlistSort, () => renderPlaylistDetail(plId), pl, tracks);
+    const sorted = applySort(tracks, playlistSort);
+    $('#playlistPlayBtn').onclick = () => playOrder(sorted);
+    if (sorted.length) renderTrackList($('#playlistTracks'), sorted, { playlistId: plId, onRemoveFromPlaylist: () => renderPlaylistDetail(plId) });
+    renderSortRow($('#playlistSortZone'), playlistSort, () => renderPlaylistDetail(plId), pl, sorted);
     const hero = content.querySelector('.playlist-hero');
     const compact = $('#playlistCompactHeader');
     const coverButton = $('#playlistCoverBtn');
@@ -1358,27 +1435,38 @@
       scroller.removeEventListener('wheel', hideCoverAction);
       hideCoverAction(); cleanupPlaylistCoverAction = null;
     };
-    let scrollFrame = 0;
+    let scrollFrame = 0, collapseAt = 1, coverEnd = 1;
+    const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+    const name=$('#playlistNameSpan');
+    const measure=()=>{
+      collapseAt = name.getBoundingClientRect().bottom + scroller.scrollTop - compact.offsetHeight;
+      coverEnd = Math.max(1,collapseAt-name.offsetHeight-10);
+    };
+    const clamp=n=>Math.min(1,Math.max(0,n));
     const paintScroll = () => {
       scrollFrame = 0;
       if (!hero.isConnected) return;
       const distance = Math.max(0, scroller.scrollTop);
-      hero.style.setProperty('--hero-opacity', Math.max(.18, 1 - distance / 380));
-      hero.style.setProperty('--cover-shift', `${Math.min(125, distance * .48)}px`);
-      hero.style.setProperty('--cover-alpha', Math.max(0, Math.min(1, (205 - distance) / 160)));
-      compact.style.opacity = Math.max(0, Math.min(1, (distance - 240) / 80));
-      compact.style.pointerEvents = distance > 290 ? 'auto' : 'none';
-      compact.setAttribute('aria-hidden', distance <= 290 ? 'true' : 'false');
-      compact.querySelector('button').tabIndex = distance > 290 ? 0 : -1;
+      const ratio=clamp(distance/coverEnd);
+      hero.style.setProperty('--hero-opacity', 1-ratio*.82);
+      hero.style.setProperty('--cover-shift', reduceMotion.matches?'0px':ratio*coverEnd*.38+'px');
+      hero.style.setProperty('--cover-alpha',clamp((1-ratio)*1.5));
+      coverButton.inert=ratio>=1;
+      compact.style.setProperty('--collapse',clamp((distance-collapseAt+24)/24));
+      compact.style.setProperty('--header',clamp(distance/Math.max(1,collapseAt)));
       if (distance > 0) hideCoverAction();
     };
     const onScroll = () => {
       if (!hero.isConnected) { cleanupPlaylistScroll?.(); cleanupPlaylistSwipe?.(); return; }
       if (!scrollFrame) scrollFrame = requestAnimationFrame(paintScroll);
     };
+    const sizing=new ResizeObserver(()=>{measure();onScroll();});
+    for (const element of [hero,compact,scroller]) sizing.observe(element);
+    measure();
     scroller.addEventListener('scroll', onScroll, { passive:true }); paintScroll();
     cleanupPlaylistScroll = () => {
       scroller.removeEventListener('scroll', onScroll);
+      sizing.disconnect();
       cancelAnimationFrame(scrollFrame); cleanupPlaylistScroll = null;
     };
     if (coverSrc) {
@@ -1402,7 +1490,6 @@
       !!document.querySelector('.organizer-overlay, .sort-sheet-backdrop, .options-overlay:not([hidden]), .settings-overlay:not([hidden]), .modal-overlay:not([hidden]), .confirm-overlay:not([hidden]), .now-playing-screen:not([hidden])'),
       () => WaveMotion.swipeVisual(scroller, () => playlistGridFrame));
 
-    $('#playlistBack').addEventListener('click', () => backToPlaylists());
     $('#playlistCompactBack').addEventListener('click', () => backToPlaylists());
     $('#playlistMenuBtn').addEventListener('click', () => showPlaylistOptions(pl));
     coverButton.addEventListener('click', () => {
@@ -1453,15 +1540,23 @@
     setTimeout(() => playlistSearchInput.focus(), 100);
   }
 
+  let playlistQuery=0;
   async function renderPlaylistSearchResults(plId, q) {
-    const pl = await DB.getPlaylist(plId); if (!pl) return;
-    const all = getAllTracks();
-    const filtered = q ? all.filter(t => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || t.album?.toLowerCase().includes(q)) : all;
+    const rev=++playlistQuery;
+    const pl=await DB.getPlaylist(plId);
+    if (!pl || rev!==playlistQuery) return;
+    const memberIds=new Set(pl.trackIds);
+    const filtered=searchFilter(userTracks,q);
     playlistSearchResults.innerHTML = '';
     if (!filtered.length) { playlistSearchResults.innerHTML = '<p class="empty-state">Aucun morceau.</p>'; return; }
-    filtered.forEach(track => {
-      const already = pl.trackIds.includes(track.id);
-      const opt = document.createElement('div');
+    let cursor=0;
+    function page() {
+      const group=filtered.slice(cursor,cursor+50);
+      cursor+=group.length;
+      group.forEach(track => {
+      const already = memberIds.has(track.id);
+      const opt = document.createElement('button');
+      opt.disabled=already;
       opt.className = 'modal-track-option' + (already ? ' already-added' : '');
       const artSrc = sanitizeURL(generateArtwork(track)) || generateArtwork(track);
       // ⚠️ SÉCURITÉ : esc() sur title et artist
@@ -1477,6 +1572,7 @@
         }</div>`;
       if (!already) {
         opt.addEventListener('click', async () => {
+          opt.disabled=true;
           await DB.addTrackToPlaylist(plId, track.id);
           pl.trackIds.push(track.id);
           showToast(`"${track.title}" ajouté`);
@@ -1486,7 +1582,15 @@
         });
       }
       playlistSearchResults.appendChild(opt);
-    });
+      });
+      if(cursor<filtered.length){
+        const more=document.createElement('button');
+        more.className='import-btn'; more.textContent=WaveI18n.t('Voir plus');
+        more.onclick=()=>{ more.remove();page(); };
+        playlistSearchResults.append(more);
+      }
+    }
+    page();
   }
   playlistSearchInput.addEventListener('input', () => {
     const plId = playlistSearchModal.dataset.playlistId; if (!plId) return;
@@ -1500,22 +1604,14 @@
   function refreshAllViews() {
     refreshHomeView();
     const at = $('.library-tabs .tab-btn.active');
-    if (at) refreshLibraryView();
+    if (at && $('#viewLibrary').classList.contains('active')) refreshLibraryView();
     refreshImportView();
     if (ytSearchResults.length) renderYTResults(ytSearchResults);
   }
 
   $$('.library-tabs .tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (btn.classList.contains('active')) return;
-      const scroller = $('.main-content');
-      WaveMotion.navigate(scroller, async () => {
-        $$('.library-tabs .tab-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentPlaylistView = null;
-        await refreshLibraryView();
-        scroller.scrollTop = 0;
-      });
+      if (!btn.classList.contains('active')) openCollection(btn.dataset.tab);
     });
   });
 
@@ -1557,21 +1653,9 @@
   npBtnSkipFwd.addEventListener('click',  () => jump(10));
 
   // NP screen favorite button
-  nowPlayingFav.addEventListener('click', async () => {
-    const track = Player.getCurrentTrack(); if (!track) return;
-    const isFav = await toggleFavorite(track.id);
-    nowPlayingFav.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    nowPlayingFav.classList.toggle('active', isFav);
-    nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-    playerFavorite.classList.toggle('active', isFav);
-    playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-    playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    $$(`.track-item[data-track-id="${CSS.escape(track.id)}"] .fav-btn`).forEach(btn => {
-      btn.classList.toggle('fav-active', isFav);
-      btn.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-      btn.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    });
-    showToast(isFav ? 'Ajouté aux favoris' : 'Retiré des favoris');
+  for (const button of [nowPlayingFav, playerFavorite]) button.addEventListener('click',()=>{
+    const track=Player.getCurrentTrack();
+    if (track) favoriteAction(track.id);
   });
 
   // ===== Player Events =====
@@ -1693,23 +1777,6 @@
     const v = Player.getVolume();
     if (v > 0) { savedVol = v; Player.setVolume(0); volumeFill.style.width='0%'; }
     else { Player.setVolume(savedVol); volumeFill.style.width=`${savedVol*100}%`; }
-  });
-
-  playerFavorite.addEventListener('click', async () => {
-    const track = Player.getCurrentTrack(); if (!track) return;
-    const isFav = await toggleFavorite(track.id);
-    playerFavorite.classList.toggle('active', isFav);
-    playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-    playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    nowPlayingFav.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    nowPlayingFav.classList.toggle('active', isFav);
-    nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-    showToast(isFav ? 'Ajouté aux favoris' : 'Retiré des favoris');
-    $$(`.track-item[data-track-id="${CSS.escape(track.id)}"] .fav-btn`).forEach(btn => {
-      btn.classList.toggle('fav-active', isFav);
-      btn.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-      btn.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    });
   });
 
   document.addEventListener('keydown', (e) => {
