@@ -61,14 +61,19 @@ const WaveIdentify = (() => {
     if(updated) await onUpdate(updated);
   }
   const available=()=>navigator.onLine!==false && !document.hidden;
+  let requested = false;
   async function run() {
     if(busy || !available()) return;
-    busy=true;
+    busy=true; requested=false;
+    let next=Infinity;
     try {
       const work=async()=>{
         for(const track of await db.getUserTracks()) {
           if(!available()) break;
-          if((!preferences.enabled && !track.identification?.manual) || track.metadataLocked || track.identification?.status!=='pending' || track.identification.nextAttempt>Date.now()) continue;
+          if((!preferences.enabled && !track.identification?.manual) || track.metadataLocked || track.identification?.status!=='pending') continue;
+          if (track.identification.nextAttempt>Date.now()) {
+            next=Math.min(next,track.identification.nextAttempt); continue;
+          }
           try {
             const running=await db.saveIdentification(track,{...track.identification,phase:'searching'});
             if(!running) continue;
@@ -77,15 +82,19 @@ const WaveIdentify = (() => {
             const attempts=(track.identification.attempts||0)+1;
             const updated=await db.saveIdentification(track,{...track.identification,status:'pending',attempts,
               nextAttempt:Date.now()+Math.min(86400000,30000*2**Math.min(attempts,12)),reason:'network',phase:'waiting'});
-            if(updated) await onUpdate(updated);
+            if(updated) { next=Math.min(next, updated.identification.nextAttempt); await onUpdate(updated); }
           }
         }
       };
-      if(navigator.locks) await navigator.locks.request('wave-identification',{ifAvailable:true},lock=>lock?work():undefined);
+      if(navigator.locks) await navigator.locks.request('wave-identification',{ifAvailable:true},lock=>lock?work():(next=Date.now()+60000));
       else await work();
-    } finally {busy=false;wake(60000);}
+    } finally {
+      busy=false;
+      if (requested) wake();
+      else if (Number.isFinite(next)) wake(Math.max(1000,next-Date.now()));
+    }
   }
-  function wake(delay=0) {clearTimeout(timer);timer=setTimeout(()=>run().catch(()=>wake(60000)),delay);}
+  function wake(delay=0) {if (busy) { requested=true; return; } clearTimeout(timer);timer=setTimeout(()=>run().catch(()=>wake(60000)),delay);}
   async function retry(track, unlock=false, audioConsent=false) {
     if(!canIdentify(track) || (track.metadataLocked && !unlock)) return false;
     const updated=await db.queueIdentification(track,unlock,audioConsent);

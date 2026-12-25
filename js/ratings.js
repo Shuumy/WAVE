@@ -8,8 +8,7 @@
   let refreshPending = false;
 
   const format = value => Number(value).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
-  const getTracks = () => DB.getUserTracks();
-  window.WaveRatings = { getValue: id => ratings.get(id) };
+  window.WaveRatings = { getValue:id => ratings.get(id), open:openModal, decorate:decorateTracks };
 
   async function loadRatings() {
     ratings = new Map((await DB.getRatings()).map(item => [item.id, item.value]));
@@ -75,7 +74,7 @@
 
   async function openModal(trackId) {
     createModal();
-    const track = (await getTracks()).find(item => item.id === trackId);
+    const track = await DB.getTrack(trackId);
     if (!track) return;
     selectedTrackId = trackId;
     draftRating = ratings.get(trackId) ?? null;
@@ -116,8 +115,8 @@
     scheduleRefresh();
   }
 
-  function decorateTracks() {
-    document.querySelectorAll('.track-item[data-track-id]').forEach(row => {
+  function decorateTracks(root = document) {
+    root.querySelectorAll('.track-item[data-track-id]').forEach(row => {
       let button = row.querySelector('.track-rating-badge');
       const value = ratings.get(row.dataset.trackId);
       if (value === undefined) { button?.remove(); return; }
@@ -139,49 +138,11 @@
     });
   }
 
-  function injectOptionsItem() {
-    const list = document.getElementById('optionsList');
-    if (!list || !selectedTrackId || document.getElementById('optionsOverlay')?.dataset.context !== 'track' || list.querySelector('.rating-option')) return;
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'options-item rating-option';
-    item.innerHTML = '<span class="rating-option-icon" aria-hidden="true">★</span><span>Noter ce morceau</span>';
-    item.addEventListener('click', () => {
-      const overlay = document.getElementById('optionsOverlay');
-      if (overlay) overlay.hidden = true;
-      openModal(selectedTrackId);
-    });
-    list.insertBefore(item, list.firstChild);
-  }
-
   function scheduleRefresh() {
     if (refreshPending) return;
     refreshPending = true;
-    setTimeout(() => {
-      refreshPending = false;
-      decorateTracks();
-      injectOptionsItem();
-    }, 40);
+    requestAnimationFrame(() => { refreshPending=false; decorateTracks(); });
   }
-
-  document.addEventListener('click', event => {
-    const options = event.target.closest('.track-options-btn');
-    if (options) selectedTrackId = options.closest('.track-item')?.dataset.trackId || null;
-  }, true);
-
-  new MutationObserver(records => {
-    const relevant = records.some(record => {
-      const target = record.target instanceof Element ? record.target : record.target.parentElement;
-      if (!target || target.closest('.rating-modal,.track-rating-badge')) return false;
-      return Boolean(target.closest('.track-list,#libraryContent,#optionsList'));
-    });
-    if (relevant) scheduleRefresh();
-  }).observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['class', 'hidden'],
-  });
 
   async function init() {
     try {

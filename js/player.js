@@ -203,34 +203,56 @@ const Player = (() => {
     if (listeners[event]) listeners[event].forEach(callback => callback(data));
   }
 
-  async function loadTrack(track) {
-    currentTrack = track;
-    emit('trackchange', track);
-    const blob = await DB.getUserAudioBlob(track.id);
-    if (!blob) {
-      emit('error', { message: 'Fichier audio introuvable' });
+  // Ignore late reads: the last selection owns the source and its metadata.
+  let requestId = 0, pendingId = null;
+  async function play(track) {
+    const request = ++requestId;
+    pendingId = track?.id ?? null;
+    try {
+      if (track) {
+        const blob = await DB.getUserAudioBlob(track.id);
+        if (request !== requestId) return false;
+        if (!blob) throw new Error('Fichier audio introuvable');
+        const src = URL.createObjectURL(blob);
+        const old = audio.src;
+        audio.src = src;
+        if (old?.startsWith('blob:')) URL.revokeObjectURL(old);
+        currentTrack = track;
+        updateMediaMetadata(track);
+        updateNativeMetadata(track);
+        emit('trackchange', track);
+      }
+      await ensureAudioContextActive();
+      if (request !== requestId) return false;
+      await audio.play();
+      if (request !== requestId) return false;
+      if (track) DB.addRecent(track.id).catch(() => {});
+      return true;
+    } catch (err) {
+      if (request === requestId) emit('error', { message: err.message === 'Fichier audio introuvable' ? err.message : 'Impossible de lire ce morceau', track });
       return false;
+    } finally {
+      if (request === requestId) pendingId = null;
     }
-    if (audio.src && audio.src.startsWith('blob:')) {
-      try { URL.revokeObjectURL(audio.src); } catch (_) {}
-    }
-    audio.src = URL.createObjectURL(blob);
-    updateMediaMetadata(track);
-    updateNativeMetadata(track);
-    DB.addRecent(track.id);
-    return true;
   }
 
-  async function play(track) {
-    if (track) {
-      const loaded = await loadTrack(track);
-      if (!loaded) return;
-    }
-    await ensureAudioContextActive();
-    try { await audio.play(); } catch (error) { console.error('Play failed:', error); }
+  function discard(id) {
+    if (pendingId === id) { requestId++; pendingId = null; }
+    queue = queue.filter(t => t.id !== id);
+    queueIndex = queue.findIndex(t => t.id === (pendingId || currentTrack?.id));
+    if (currentTrack?.id !== id) return;
+    audio.pause();
+    const old = audio.src;
+    audio.removeAttribute('src'); audio.load();
+    if (old?.startsWith('blob:')) URL.revokeObjectURL(old);
+    currentTrack = null;
+    updateMediaMetadata(null);
+    clearNativePlayback();
+    emit('cleared');
   }
 
   async function playExternal(url) {
+    requestId++; pendingId = null;
     if (audio.src && audio.src.startsWith('blob:')) {
       try { URL.revokeObjectURL(audio.src); } catch (_) {}
     }
@@ -250,7 +272,7 @@ const Player = (() => {
     }
   }
 
-  function pause() { audio.pause(); }
+  function pause() { requestId++; pendingId = null; audio.pause(); }
 
   async function togglePlay() {
     if (isPlaying) {
@@ -399,6 +421,7 @@ const Player = (() => {
     prev,
     toggleShuffle,
     toggleRepeat,
+    discard,
     getCurrentTrack,
     getIsPlaying,
   };

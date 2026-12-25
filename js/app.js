@@ -99,12 +99,6 @@
   const playlistSearchResults     = $('#playlistSearchResults');
   const closePlaylistSearchModal  = $('#closePlaylistSearchModal');
   const playlistCoverInput    = $('#playlistCoverInput');
-  const multiselectBar        = $('#multiselectBar');
-  const multiselectCount      = $('#multiselectCount');
-  const multiselectCancel     = $('#multiselectCancel');
-  const multiselectFav        = $('#multiselectFav');
-  const multiselectPlaylist   = $('#multiselectPlaylist');
-  const multiselectDelete     = $('#multiselectDelete');
   const confirmModal          = $('#confirmModal');
   const confirmMessage        = $('#confirmMessage');
   const confirmYes            = $('#confirmYes');
@@ -112,8 +106,6 @@
 
   let userTracks = [];
   let currentPlaylistView = null;
-  let selectMode = false;
-  let selectedTrackIds = new Set();
   let librarySort = { key: 'title', dir: 'asc' };
   let librarySearchQuery = '';
   let playlistSort = { key: 'default', dir: 'asc' };
@@ -161,9 +153,24 @@
     return h > 0 ? `${h} h ${m} min` : `${m} min`;
   }
 
-  async function loadUserTracks() { userTracks = await DB.getUserTracks(); }
-  function getAllTracks()          { return [...userTracks]; }
-  function findTrack(id)          { return userTracks.find(t => t.id === id); }
+  let tracksById = new Map(), favoriteIds = new Set();
+  async function loadUserTracks() {
+    const [tracks, favorites] = await Promise.all([DB.getUserTracks(), DB.getFavorites()]);
+    userTracks = tracks;
+    tracksById = new Map(tracks.map(track => [track.id, track]));
+    favoriteIds = new Set(favorites.map(favorite => favorite.id));
+  }
+  function rememberTrack(track) {
+    userTracks.push(track);
+    tracksById.set(track.id, track);
+  }
+  const getAllTracks = () => [...userTracks];
+  const findTrack = id => tracksById.get(id);
+  async function toggleFavorite(id) {
+    const active = await DB.toggleFavorite(id);
+    if (active) favoriteIds.add(id); else favoriteIds.delete(id);
+    return active;
+  }
 
   // ===== Shuffle Play =====
   function shufflePlay(tracks) {
@@ -393,56 +400,14 @@
     profileInput.value = '';
   });
 
-  // ===== Multi-select =====
-  function enterSelectMode(firstId) {
-    selectMode = true;
-    document.body.classList.add('select-mode');
-    multiselectBar.hidden = false;
-    if (firstId) {
-      selectedTrackIds.add(firstId);
-      $$( `.track-item[data-track-id="${CSS.escape(firstId)}"]`).forEach(el => el.classList.add('selected'));
-    }
-    updateMultiselectCount();
+  function removeFromLibrary(id) {
+    return DB.removeUserTrack(id).then(() => {
+      Player.discard(id);
+      favoriteIds.delete(id);
+      tracksById.delete(id);
+      userTracks = userTracks.filter(t => t.id !== id);
+    });
   }
-  function exitSelectMode() {
-    selectMode = false;
-    selectedTrackIds.clear();
-    document.body.classList.remove('select-mode');
-    multiselectBar.hidden = true;
-    $$('.track-item.selected').forEach(el => el.classList.remove('selected'));
-  }
-  function updateMultiselectCount() {
-    const n = selectedTrackIds.size;
-    multiselectCount.textContent = `${n} sélectionné${n !== 1 ? 's' : ''}`;
-  }
-  function toggleTrackSelect(id, el) {
-    if (selectedTrackIds.has(id)) { selectedTrackIds.delete(id); el.classList.remove('selected'); }
-    else { selectedTrackIds.add(id); el.classList.add('selected'); }
-    updateMultiselectCount();
-  }
-
-  multiselectCancel.addEventListener('click', exitSelectMode);
-  multiselectFav.addEventListener('click', async () => {
-    if (!selectedTrackIds.size) return;
-    let added = 0;
-    for (const id of selectedTrackIds) { if (!(await DB.isFavorite(id))) { await DB.toggleFavorite(id); added++; } }
-    showToast(`${added} morceau${added !== 1 ? 'x' : ''} ajouté${added !== 1 ? 's' : ''} aux favoris`);
-    exitSelectMode(); refreshAllViews();
-  });
-  multiselectPlaylist.addEventListener('click', () => {
-    if (!selectedTrackIds.size) return;
-    openPlaylistModal([...selectedTrackIds]);
-    exitSelectMode();
-  });
-  multiselectDelete.addEventListener('click', async () => {
-    if (!selectedTrackIds.size) return;
-    const ids = [...selectedTrackIds];
-    const ok = await showConfirm(`Supprimer ${ids.length} morceau${ids.length !== 1 ? 'x' : ''} ?`);
-    if (!ok) return;
-    for (const id of ids) { await DB.removeUserTrack(id); userTracks = userTracks.filter(t => t.id !== id); }
-    showToast(`${ids.length} morceau${ids.length !== 1 ? 'x' : ''} supprimé${ids.length !== 1 ? 's' : ''}`);
-    exitSelectMode(); refreshAllViews();
-  });
 
   // ===== Sort =====
   const SORT_OPTIONS = [
@@ -527,12 +492,13 @@
   }
 
   // L'éditeur travaille sur une copie et enregistre seulement à « Sauvegarder ».
-  function openTrackOrganizer(playlist, tracks) {
-    const favoritesView = !playlist && $('.library-tabs .tab-btn.active')?.dataset.tab === 'favorites';
-    const allIds = playlist ? playlist.trackIds.filter(id => findTrack(id)) : favoritesView ? tracks.map(t => t.id) :
-      applySort(getAllTracks(), { key:'custom' }).map(t => t.id);
+  function openTrackOrganizer(playlist, tracks, firstId, isFavorites) {
+    if ($('.organizer-overlay')) return;
+    const favoritesView = isFavorites ?? (!playlist && $('.library-tabs .tab-btn.active')?.dataset.tab === 'favorites');
+    const allIds = playlist ? playlist.trackIds.filter(id => findTrack(id)) : tracks.map(t => t.id);
+    const action = playlist ? 'Retirer de la playlist' : favoritesView ? 'Retirer des favoris' : 'Supprimer de la bibliothèque';
     const ids = [...allIds];
-    const selected = new Set();
+    const selected = new Set(firstId ? [firstId] : []);
     const overlay = document.createElement('div'); overlay.className = 'organizer-overlay';
     overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', playlist ? 'Modifier la playlist' : 'Modifier la bibliothèque');
@@ -540,7 +506,12 @@
       <button type="button" class="organizer-cancel">Annuler</button><h3>${playlist ? 'Modifier la playlist' : 'Modifier les morceaux'}</h3>
       <button type="button" class="organizer-save">Sauvegarder</button></div>
       <p class="organizer-hint">Glisse ☰ pour changer l’ordre. Sélectionne des morceaux pour les retirer.</p>
-      <div class="organizer-list"></div><div class="organizer-foot">
+      <div class="organizer-list"></div>
+      <div class="organizer-batch">
+        <button class="organizer-fav" type="button">+ Favoris</button>
+        <button class="organizer-playlist" type="button">+ Playlist</button>
+      </div>
+      <div class="organizer-foot">
       <button type="button" class="organizer-all">Tout sélectionner</button>
       <button type="button" class="organizer-remove" disabled>${playlist || favoritesView ? 'Retirer' : 'Supprimer'} (0)</button></div></div>`;
     const list = overlay.querySelector('.organizer-list');
@@ -551,7 +522,8 @@
     const closeOrganizer = () => { dragController.destroy(); WaveMotion.close(overlay, true); };
     const updateSelected = () => {
       remove.disabled = !selected.size;
-      remove.textContent = `${playlist || favoritesView ? 'Retirer' : 'Supprimer'} (${selected.size})`;
+      remove.textContent = action + ' (' + selected.size + ')';
+      overlay.querySelector('.organizer-batch').hidden = !selected.size;
       overlay.querySelector('.organizer-all').textContent = selected.size === ids.length && ids.length ? 'Tout désélectionner' : 'Tout sélectionner';
     };
     const render = () => {
@@ -568,7 +540,10 @@
         row.addEventListener('click', e => {
           if (e.target.closest('.organizer-handle')) return;
           if (selected.has(id)) selected.delete(id); else selected.add(id);
-          render();
+          const check = row.querySelector('.organizer-check');
+          check.setAttribute('aria-pressed', String(selected.has(id)));
+          check.textContent = selected.has(id) ? '✓' : '○';
+          updateSelected();
         });
         const handle = row.querySelector('.organizer-handle');
         handle.addEventListener('click', e => e.stopPropagation());
@@ -583,6 +558,14 @@
       });
       updateSelected();
     };
+    overlay.querySelector('.organizer-playlist').addEventListener('click', () => {
+      if (selected.size) openPlaylistModal([...selected]);
+    });
+    overlay.querySelector('.organizer-fav').addEventListener('click', async () => {
+      for (const id of [...selected]) if (!favoriteIds.has(id)) await toggleFavorite(id);
+      showToast('Ajouté aux favoris');
+      refreshAllViews();
+    });
     overlay.querySelector('.organizer-cancel').addEventListener('click', () => closeOrganizer());
     overlay.querySelector('.organizer-all').addEventListener('click', () => {
       if (selected.size === ids.length) selected.clear(); else ids.forEach(id => selected.add(id)); render();
@@ -602,13 +585,15 @@
         latest.trackIds = [...ids, ...latest.trackIds.filter(id => !allIds.includes(id))];
         await DB.updatePlaylist(latest); playlistSort.key = 'custom';
       } else {
-        const removed = allIds.filter(id => !ids.includes(id));
+        const kept = new Set(ids);
+        const removed = allIds.filter(id => !kept.has(id));
         for (const id of removed) {
-          if (favoritesView) { if (await DB.isFavorite(id)) await DB.toggleFavorite(id); }
-          else await DB.removeUserTrack(id);
+          if (favoritesView) { if (favoriteIds.has(id)) await toggleFavorite(id); }
+          else await removeFromLibrary(id);
         }
         if (removed.length && !favoritesView) await loadUserTracks();
-        libraryCustomOrder = [...ids, ...getAllTracks().map(t => t.id).filter(id => !ids.includes(id))];
+        const included = new Set(ids);
+        libraryCustomOrder = [...ids, ...getAllTracks().map(t => t.id).filter(id => !included.has(id))];
         await DB.setSetting('libraryCustomOrder', libraryCustomOrder);
         librarySort.key = 'custom';
       }
@@ -619,20 +604,26 @@
     overlay.addEventListener('keydown', e => { if (e.key === 'Escape') closeOrganizer(); });
     document.body.appendChild(overlay); render();
     overlay.querySelector('.organizer-cancel').focus();
+    if (firstId) list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'center'});
   }
 
   // ===== Translitération pour recherche multilingue =====
   function transliterate(str) {
     return (str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   }
+  const searchKeys = new WeakMap();
   function searchFilter(tracks, query) {
-    if (!query) return tracks;
-    const q = transliterate(query);
-    return tracks.filter(t =>
-      transliterate(t.title).includes(q) ||
-      transliterate(t.artist).includes(q) ||
-      transliterate(t.album || '').includes(q)
-    );
+    const q = transliterate(query.trim());
+    if (!q) return tracks;
+    return tracks.filter(track => {
+      const fields = [track.title, track.artist, track.album].join('\n');
+      let key = searchKeys.get(track);
+      if (key?.fields !== fields) {
+        key = {fields, normalized:transliterate(fields)};
+        searchKeys.set(track, key);
+      }
+      return key.normalized.includes(q);
+    });
   }
 
   // ===== Extraction complète des métadonnées (ID3 + fallback nom de fichier) =====
@@ -731,6 +722,8 @@
     addItem('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
       'Modifier les informations', '', () => openTrackEdit(track));
 
+    addItem('<span class="rating-option-icon" aria-hidden="true">★</span>', 'Noter ce morceau', '', () => window.WaveRatings.open(track.id));
+
     // Retirer de la playlist / Supprimer
     if (ctx.playlistId) {
       addItem('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
@@ -742,10 +735,9 @@
     } else {
       addItem('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
         'Supprimer', 'danger', async () => {
-          const ok = await showConfirm(`Supprimer "${track.title}" ?`);
+          const ok = await showConfirm(`Supprimer « ${track.title} » de la bibliothèque et de toutes les playlists ?`);
           if (!ok) return;
-          await DB.removeUserTrack(track.id);
-          userTracks = userTracks.filter(t => t.id !== track.id);
+          await removeFromLibrary(track.id);
           showToast(`"${track.title}" supprimé`);
           refreshAllViews();
         });
@@ -934,9 +926,15 @@
     const div = document.createElement('div');
     div.className = 'track-item';
     div.dataset.trackId = track.id;
+    div.tabIndex = 0;
+    div.addEventListener('keydown', event => {
+      if (event.target === div && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault(); event.stopPropagation(); div.click();
+      }
+    });
     const ct = Player.getCurrentTrack();
     if (ct && ct.id === track.id) div.classList.add('playing');
-    if (selectMode && selectedTrackIds.has(track.id)) div.classList.add('selected');
+
 
     const artSrc = sanitizeURL(generateArtwork(track)) || generateArtwork(track);
 
@@ -946,9 +944,9 @@
 
     // ⚠️ SÉCURITÉ : esc() appliqué sur toutes les données dynamiques
     div.innerHTML = `
-      <div class="track-select-check"><div class="track-checkbox"></div></div>
+
       <div class="track-artwork">
-        <img src="${esc(artSrc)}" alt="${esc(track.title)}">
+        <img loading="lazy" decoding="async" src="${esc(artSrc)}" alt="">
         ${ct && ct.id === track.id && Player.getIsPlaying() ? `<div class="playing-indicator"><div class="bars"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div></div>` : ''}
       </div>
       <div class="track-info">
@@ -963,16 +961,17 @@
         ${optionsBtn}
       </div>`;
 
-    DB.isFavorite(track.id).then(isFav => {
+    {
+      const isFav = favoriteIds.has(track.id);
       const fb = div.querySelector('.fav-btn');
       if (isFav) { fb.classList.add('fav-active'); fb.querySelector('svg').setAttribute('fill', 'currentColor'); }
       fb.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-    });
+    }
 
     div.querySelector('.fav-btn').addEventListener('click', async (e) => {
-      e.stopPropagation(); if (selectMode) return;
+      e.stopPropagation();
       const btn = e.currentTarget;
-      const isFav = await DB.toggleFavorite(track.id);
+      const isFav = await toggleFavorite(track.id);
       btn.classList.toggle('fav-active', isFav);
       btn.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
       btn.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
@@ -988,7 +987,7 @@
     });
 
     div.querySelector('.track-options-btn').addEventListener('click', (e) => {
-      e.stopPropagation(); if (selectMode) return;
+      e.stopPropagation();
       showTrackOptions(track, {
         playlistId,
         onRemove: () => {
@@ -999,17 +998,19 @@
     });
 
     let lpTimer = null;
-    div.addEventListener('touchstart', () => {
-      lpTimer = setTimeout(() => {
-        if (!selectMode) enterSelectMode(track.id); else toggleTrackSelect(track.id, div);
+    const cancelHold = () => clearTimeout(lpTimer);
+    div.addEventListener('touchstart', event => {
+      cancelHold();
+      if (event.touches.length !== 1 || event.target.closest('button')) return;
+      lpTimer = setTimeout(async () => {
+        const playlist = playlistId ? await DB.getPlaylist(playlistId) : null;
+        if (!div.isConnected || !div.closest('.view.active') || (playlistId && !playlist)) return;
+        openTrackOrganizer(playlist, list, track.id, opts.favorites);
       }, 500);
     }, { passive: true });
-    div.addEventListener('touchend',  () => clearTimeout(lpTimer));
-    div.addEventListener('touchmove', () => clearTimeout(lpTimer));
-
+    for (const evt of ['touchend', 'touchmove', 'touchcancel']) div.addEventListener(evt, cancelHold, { passive:true });
     div.addEventListener('click', (e) => {
-      if (e.target.closest('.fav-btn,.track-options-btn,.track-rating-badge')) return;
-      if (selectMode) { toggleTrackSelect(track.id, div); return; }
+      if (e.target.closest('button') || $('.organizer-overlay')) return;
       if (ytMode) exitYTMode();
       Player.setQueue(list, index);
       Player.play(track);
@@ -1067,10 +1068,59 @@
   });
 
   // ===== Track List =====
+  // A bounded DOM for big libraries. Keep the whole queue, including rows
+  // outside the window. Rows in the overlapping part retain their focus.
+  const listPainters = new Map();
+  const scroller = $('.main-content');
+  let listFrame;
+  function paintLists() {
+    listFrame = 0;
+    for (const [root,paint] of listPainters) {
+      if (!root.isConnected) listPainters.delete(root);
+      else if (root.closest('.view.active')) paint();
+    }
+  }
+  function scheduleLists() {
+    if (!listFrame) listFrame = requestAnimationFrame(paintLists);
+  }
+  scroller.addEventListener('scroll', scheduleLists, {passive:true});
+  window.addEventListener('resize', scheduleLists);
   function renderTrackList(container, tracks, opts = {}) {
-    container.innerHTML = '';
+    container.replaceChildren();
+    listPainters.delete(container);
     if (!tracks.length) { container.innerHTML = '<p class="empty-state">Aucun morceau trouvé.</p>'; return; }
-    tracks.forEach((t, i) => container.appendChild(createTrackElement(t, i, tracks, opts)));
+    const bounded = tracks.length > 100;
+    container.classList.toggle('windowed', bounded);
+    let start = -1, end = -1;
+    const paint = () => {
+      let lo = 0, hi = tracks.length;
+      if (bounded) {
+        const height = parseFloat(getComputedStyle(container).getPropertyValue('--row-size')) || 68;
+        const top = scroller.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        lo = Math.min(tracks.length-1, Math.max(0, Math.floor(top/height) - 12));
+        hi = Math.max(lo+1, Math.min(tracks.length, Math.ceil((top+scroller.clientHeight)/height) + 12));
+        container.style.paddingBlock = (lo*height) + 'px ' + ((tracks.length-hi)*height) + 'px';
+      }
+      if (lo === start && hi === end) return;
+      const focused = container.contains(document.activeElement);
+      const old = new Map([...container.children].map(row => [Number(row.dataset.index), row]));
+      for (const [i,row] of old) if (i<lo || i>=hi) row.remove();
+      for (let i=lo; i<hi; i++) {
+        if (old.has(i)) continue;
+        const row = createTrackElement(tracks[i], i, tracks, opts);
+        row.dataset.index = i;
+        row.setAttribute('role','listitem');
+        row.setAttribute('aria-posinset', i+1);
+        row.setAttribute('aria-setsize',tracks.length);
+        container.insertBefore(row,container.children[i-lo] || null);
+      }
+      if (focused && !container.contains(document.activeElement)) container.querySelector('.track-item')?.focus({preventScroll:true});
+      start=lo; end=hi;
+      window.WaveRatings?.decorate(container);
+    };
+    container.setAttribute('role','list');
+    if (bounded) listPainters.set(container, paint);
+    paint(); scheduleLists();
   }
 
   // ===== Home View =====
@@ -1080,7 +1130,7 @@
     if (rec) {
       const recentTracks = recentIds.map(r => findTrack(r.id)).filter(Boolean).slice(0, 8);
       if (!recentTracks.length) rec.innerHTML = '<p class="empty-state">Aucun morceau joué récemment.</p>';
-      else renderTrackList(rec, recentTracks);
+      else renderTrackList(rec, recentTracks, { favorites:false });
     }
     // Bouton aléatoire dans le titre de section (ajouté une seule fois)
     const sTitle = document.querySelector('#recentSection .section-title');
@@ -1096,6 +1146,7 @@
 
   // ===== Library View =====
   // Wiring search bar
+  let searchFrame;
   const libSearchInput = $('#librarySearchInput');
   const libSearchClear = $('#librarySearchClear');
   const libSearchBar   = $('#librarySearchBar');
@@ -1104,7 +1155,10 @@
     librarySearchQuery = libSearchInput.value;
     libSearchClear.hidden = !librarySearchQuery;
     const tab = $('.library-tabs .tab-btn.active')?.dataset.tab;
-    if (tab !== 'playlists') refreshLibraryView();
+    if (tab !== 'playlists') {
+      cancelAnimationFrame(searchFrame);
+      searchFrame = requestAnimationFrame(() => { scroller.scrollTop = 0; refreshLibraryView(); });
+    }
   });
   libSearchClear?.addEventListener('click', () => {
     libSearchInput.value = ''; librarySearchQuery = '';
@@ -1122,7 +1176,7 @@
     if (libSearchBar) libSearchBar.hidden = (tab === 'playlists');
     if (tab === 'all') {
       content.innerHTML = '<div class="track-list" id="libraryTracks"></div>';
-      const tracks = searchFilter(applySort(getAllTracks()), librarySearchQuery);
+      const tracks = applySort(searchFilter(userTracks, librarySearchQuery));
       renderSortRow(content, librarySort, () => refreshLibraryView(), null, tracks);
       if (tracks.length) {
         const sb = document.createElement('button');
@@ -1137,8 +1191,7 @@
       else renderTrackList(c, tracks);
     } else if (tab === 'favorites') {
       content.innerHTML = '<div class="track-list" id="libraryTracks"></div>';
-      const favs = await DB.getFavorites();
-      const tracks = searchFilter(applySort(favs.map(f => findTrack(f.id)).filter(Boolean)), librarySearchQuery);
+      const tracks = applySort(searchFilter(userTracks.filter(t => favoriteIds.has(t.id)), librarySearchQuery));
       renderSortRow(content, librarySort, () => refreshLibraryView(), null, tracks);
       if (tracks.length) {
         const sb = document.createElement('button');
@@ -1150,7 +1203,7 @@
       }
       const c = $('#libraryTracks');
       if (!tracks.length) c.innerHTML = `<p class="empty-state">${librarySearchQuery ? 'Aucun résultat.' : 'Aucun favori.'}</p>`;
-      else renderTrackList(c, tracks);
+      else renderTrackList(c, tracks, { favorites:true });
     } else if (tab === 'playlists') {
       if (currentPlaylistView) await renderPlaylistDetail(currentPlaylistView);
       else await renderPlaylistsGrid();
@@ -1192,9 +1245,9 @@
     content.querySelectorAll('.playlist-card').forEach(card => {
       card.addEventListener('click', async (e) => {
         const scroller = $('.main-content');
-        await WaveMotion.navigate(scroller, async () => {
+        await WaveMotion.navigate(scroller, async frame => {
           playlistGridScroll = scroller.scrollTop;
-          playlistGridFrame = WaveMotion.snapshot(scroller);
+          playlistGridFrame = frame;
           currentPlaylistView = card.dataset.playlistId;
           await refreshLibraryView();
           scroller.scrollTop = 0;
@@ -1485,10 +1538,11 @@
       artImg.alt = '';
       nowPlayingArtwork.innerHTML = '';
       nowPlayingArtwork.appendChild(artImg);
-      DB.isFavorite(track.id).then(isFav => {
+      {
+        const isFav = favoriteIds.has(track.id);
         nowPlayingFav.classList.toggle('active', isFav);
         nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-      });
+      }
     }
     npBtnPlay.classList.toggle('is-playing', Player.getIsPlaying());
     npBtnShuffle.classList.toggle('active', shuffleActive);
@@ -1549,7 +1603,7 @@
   // NP screen favorite button
   nowPlayingFav.addEventListener('click', async () => {
     const track = Player.getCurrentTrack(); if (!track) return;
-    const isFav = await DB.toggleFavorite(track.id);
+    const isFav = await toggleFavorite(track.id);
     nowPlayingFav.classList.toggle('active', isFav);
     nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
     playerFavorite.classList.toggle('active', isFav);
@@ -1583,6 +1637,10 @@
   npProgressBar.addEventListener('touchend',   () => { npDragging = false; npProgressBar.classList.remove('dragging'); });
 
   // ===== Player Events =====
+  Player.on('cleared', () => {
+    closeNowPlaying();
+    setMiniPlayerVisible(false);
+  });
   Player.on('trackchange', async (track) => {
     setMiniPlayerVisible(true);
     // textContent pour title et artist : sûr sans esc()
@@ -1605,7 +1663,7 @@
     nowPlayingArtwork.innerHTML = '';
     nowPlayingArtwork.appendChild(npImg);
 
-    const isFav = await DB.isFavorite(track.id);
+    const isFav = favoriteIds.has(track.id);
     playerFavorite.classList.toggle('active', isFav);
     playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
     playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
@@ -1739,7 +1797,7 @@
 
   playerFavorite.addEventListener('click', async () => {
     const track = Player.getCurrentTrack(); if (!track) return;
-    const isFav = await DB.toggleFavorite(track.id);
+    const isFav = await toggleFavorite(track.id);
     playerFavorite.classList.toggle('active', isFav);
     playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
     playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
@@ -1763,7 +1821,7 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.closest('input,textarea,button,select,[role=slider],[contenteditable=true]')) return;
     if (e.code === 'Space')     { e.preventDefault(); Player.togglePlay(); }
     if (e.code === 'ArrowLeft') { e.preventDefault(); Player.seekRelative(-5); }
     if (e.code === 'ArrowRight'){ e.preventDefault(); Player.seekRelative(5); }
@@ -1826,7 +1884,7 @@
       };
       Object.assign(meta,WaveIdentify.initial(meta));
       await DB.saveUserTrack(meta, file);
-      userTracks.push(meta); ok++;
+      rememberTrack(meta); ok++;
       const pct = Math.round(((ok+fail)/list.length)*100);
       importProgressFill.style.width = `${pct}%`;
       importProgressText.textContent = `${ok} / ${list.length} fichier${list.length>1?'s':''} importé${list.length>1?'s':''}`;
@@ -2151,7 +2209,7 @@
         genre: '', color: randColor(), userImported: true, fileName: `${videoId}.${ext}`,
         importedAt: Date.now(), coverArt: thumb || null, youtubeId: videoId,
       };
-      await DB.saveUserTrack(meta, blob); userTracks.push(meta);
+      await DB.saveUserTrack(meta, blob); rememberTrack(meta);
       btn.classList.remove('yt-saving'); btn.classList.add('yt-saved');
       btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>';
       showToast(`"${meta.title}" sauvegardé`); refreshAllViews();
