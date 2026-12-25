@@ -18,9 +18,11 @@ function fixture(saved='fr', fail=false) {
   return {api:context.api,catalog:context.catalog,document,db,writes,events,text,mutate:node=>mutation([{type:'characterData',target:node}])};
 }
 
-test('21 explicit locales have all 53 core messages and valid identifiers',()=>{
+test('21 explicit locales have all core messages and valid identifiers',()=>{
   const {catalog}=fixture();assert.equal(catalog.definitions.length,21);
   for(const [id] of catalog.definitions){
+    for(const key of ['Ma musique','Reprendre','À suivre','Lien','Position de lecture','Réessayer'])
+      assert.ok(catalog.catalogs[id][key]?.trim(),id+': '+key);
     assert.doesNotThrow(()=>Intl.getCanonicalLocales(id));
     assert.equal(Object.keys(catalog.catalogs[id]).length,catalog.keys.length);
     for(const value of Object.values(catalog.catalogs[id])){assert.ok(value.trim());assert.ok(!/[\u00ad\u200b]/.test(value));}

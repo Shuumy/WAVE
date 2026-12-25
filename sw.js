@@ -1,6 +1,10 @@
 // WAVE service worker — fichiers de l'application disponibles hors ligne.
-const CACHE_NAME = 'wave-v42';
+const CACHE_NAME = 'wave-v47';
 const ASSETS = [
+  './css/discovery.css', './css/collection.css',
+  './css/listening.css', './js/listening.js',
+  './js/info-theme.js',
+  './css/interface.css',
   './js/mobile-interactions.js', './js/audio-import.js',
   './js/identify.js',
   './js/locales.js', './js/i18n.js',
@@ -43,29 +47,18 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  if (request.mode === 'navigate') {
-    event.respondWith(loadAppShell(request));
-    return;
-  }
-
-  event.respondWith(
-    fetch(request, { cache: 'no-cache' }).then(response => {
-      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
-      return response;
-    }).catch(() => caches.match(request))
-  );
-});
-
-async function loadAppShell(request) {
-  try {
-    const response = await fetch(request, { cache: 'no-cache' });
-    if (response.ok) {
-      const cache = await caches.open(CACHE_NAME);
-      await cache.put(request, response.clone());
+  // One precached generation: the next worker updates the shell in the
+  // background without mixing old JS with new HTML on slow connections.
+  if (request.method !== 'GET') return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request, {ignoreSearch:true});
+    if (cached) return cached;
+    try { return await fetch(request); }
+    catch {
+      if (request.mode === 'navigate') return await cache.match('./index.html') ||
+        new Response('WAVE indisponible hors ligne', {status:503});
+      return Response.error();
     }
-    return response;
-  } catch {
-    return await caches.match(request) || await caches.match('./index.html') ||
-      new Response('WAVE indisponible hors ligne', { status: 503 });
-  }
-}
+  })());
+});

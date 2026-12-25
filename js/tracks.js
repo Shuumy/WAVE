@@ -1,6 +1,6 @@
 /**
  * WAVE — Track helpers (artwork generation, duration formatting)
- * SÉCURITÉ : La lettre d'artwork est sanitisée avant injection dans le SVG.
+ * Artwork contains only validated colours and numeric geometry.
  */
 
 function formatDuration(seconds) {
@@ -12,18 +12,19 @@ function formatDuration(seconds) {
 
 function generateArtwork(track) {
   if (track.coverArt) return track.coverArt;
-  const color = track.color || '#333333';
-
-  // SÉCURITÉ : Ne conserver que les caractères affichables sans signification HTML/SVG.
-  // Empêche toute injection dans la balise <text> du SVG généré.
-  const rawLetter = (track.title || '?')[0].toUpperCase();
-  const letter = /^[A-Z0-9ÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ\u00C0-\u024F]$/.test(rawLetter) ? rawLetter : '?';
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">` +
-    `<rect width="44" height="44" fill="${color}"/>` +
-    `<text x="22" y="29" font-family="sans-serif" font-size="20" font-weight="600" ` +
-    `fill="rgba(255,255,255,0.85)" text-anchor="middle">${letter}</text>` +
-    `</svg>`;
-  // unescape+encodeURIComponent pour supporter les caractères Unicode dans btoa
-  return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
+  // A repeatable motif for every writing system, including emoji and RTL.
+  const color = /^#[a-f0-9]{6}$/i.test(track.color) ? track.color : '#38768a';
+  let seed = 0;
+  for (const c of String(track.id || track.title || 'wave')) seed = (seed*31 + c.codePointAt(0)) >>> 0;
+  const angle = seed % 145 - 72, shift = seed % 38 - 18;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 160 160">
+    <defs>
+      <linearGradient id="a" x2="0.9" y2="1"><stop stop-color="#081225"/><stop offset=".52" stop-color="${color}"/><stop offset="1" stop-color="#ffdc99"/></linearGradient>
+      <linearGradient id="b" x2="1" y2=".6"><stop stop-color="#c5ffff"/><stop offset="1" stop-color="#fff5c3"/></linearGradient>
+    </defs>
+    <rect width="160" height="160" fill="url(#a)"/>
+    <g transform="rotate(${angle} 80 80)" stroke="url(#b)" fill="none" stroke-width="1.25">
+      ${Array.from({length:18},(_,i)=>`<ellipse cx="${80+shift-i*.45}" cy="${66+i*1.6}" rx="${17+2.55*i}" ry="${31+3.8*i}" opacity="${.91-i*.025}"/>`).join('')}
+    </g></svg>`;
+  return 'data:image/svg+xml;base64,' + btoa(svg);
 }

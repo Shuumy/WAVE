@@ -44,17 +44,31 @@ const WaveOrganizerDrag = (() => {
       if (edge) list.scrollTop += edge * elapsed * .45;
       const middle = g.y - g.grip + g.row.offsetHeight / 2;
       // Les coordonnées de disposition restent indépendantes des animations.
-      const siblings = [...list.children].filter(row => row !== g.row);
-      const before = siblings.find(row => middle < bounds.top + row.offsetTop - list.scrollTop + row.offsetHeight / 2) || null;
-      if (g.row.nextElementSibling !== before) {
-        const previous = new Map(siblings.map(row => [row, row.getBoundingClientRect().top]));
-        stopAnimations();
-        list.insertBefore(g.row, before);
-        siblings.forEach(row => {
-          const delta = previous.get(row) - row.getBoundingClientRect().top;
-          if (Math.abs(delta) > 1) row.animate([
-            { transform:`translate3d(0, ${delta}px, 0)` }, { transform:'none' }
-          ], { duration:150, easing:'cubic-bezier(.2,.8,.2,1)' });
+      const rows = list.children;
+      let first = 0, last = rows.length;
+      while (first < last) {
+        const mid = (first + last) >> 1;
+        const row = rows[mid];
+        if (middle < bounds.top + row.offsetTop - list.scrollTop + row.offsetHeight / 2) last = mid;
+        else first = mid + 1;
+      }
+      const before = rows[first] || null;
+      if (before !== g.row && g.row.nextElementSibling !== before) {
+        const from = g.index;
+        const to = first > from ? first - 1 : first;
+        const moved = [];
+        if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+          for (let i=Math.min(from,to); i<=Math.max(from,to); i++) {
+            const row = rows[i];
+            if (row !== g.row) moved.push([row,row.getBoundingClientRect().top]);
+          }
+        }
+        moved.forEach(([row]) => row.getAnimations().forEach(a => a.cancel()));
+        list.insertBefore(g.row, before); g.index = to;
+        moved.map(([row,y]) => [row,y-row.getBoundingClientRect().top]).forEach(([row,delta]) => {
+          if (Math.abs(delta)>1) row.animate([
+            {transform:'translate3d(0,' + delta + 'px,0)'},{transform:'none'}
+          ], {duration:150,easing:'cubic-bezier(.2,.8,.2,1)'});
         });
       }
       if (edge) schedule();
@@ -73,7 +87,7 @@ const WaveOrganizerDrag = (() => {
       ghost.setAttribute('aria-hidden', 'true');
       ghost.querySelectorAll('button').forEach(button => { button.tabIndex = -1; });
       Object.assign(ghost.style, { left:`${rect.left}px`, top:`${rect.top}px`, width:`${rect.width}px`, height:`${rect.height}px` });
-      active = { row, ghost, original:[...list.children], pointerId:event.pointerId,
+      active = { row, ghost, index:[...list.children].indexOf(row), original:[...list.children], pointerId:event.pointerId,
         y:event.clientY, startY:event.clientY, grip:event.clientY - rect.top, lastTime:performance.now(), frame:0 };
       overlay.appendChild(ghost);
       row.classList.add('drag-placeholder');

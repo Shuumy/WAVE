@@ -74,8 +74,16 @@ const DB = (() => {
   }
 
   async function saveUserTrack(meta, blob) {
-    await put('tracks', meta);
-    await put('audio', { id: meta.id, blob });
+    // Une ligne de bibliothèque ne doit jamais exister sans son audio.
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['tracks', 'audio'], 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error || new Error('Import interrompu'));
+      try {
+        tx.objectStore('tracks').put(meta);
+        tx.objectStore('audio').put({ id: meta.id, blob });
+      } catch (error) { tx.abort(); reject(error); }
+    });
   }
 
   async function updateUserTrack(id, changes) {
@@ -121,6 +129,7 @@ const DB = (() => {
   async function removeUserTrack(id) {
     await del('tracks', id);
     await del('audio', id);
+    await del('recent', id);
     await del('favorites', id);
     await del('ratings', id);
     const pls = await getAll('playlists');
@@ -255,6 +264,7 @@ const DB = (() => {
   return {
     open,
     getUserTracks,
+    getTrack:id => get('tracks', id),
     saveUserTrack,
     updateUserTrack,
     saveIdentification,

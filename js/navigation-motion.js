@@ -33,52 +33,97 @@ const WaveMotion = (() => {
     frame.className = 'motion-frame'; frame.inert = true;
     frame.setAttribute('aria-hidden', 'true');
     Object.assign(frame.style, { left:`${rect.left}px`, top:`${rect.top}px`, width:`${rect.width}px`, height:`${rect.height}px` });
-    const copy = surface.cloneNode(true);
-    // Snapshot-specific layout, without duplicate IDs or a second interactive UI.
-    const originals = [surface, ...surface.querySelectorAll('*')];
-    const copies = [copy, ...copy.querySelectorAll('*')];
-    originals.forEach((original, index) => {
-      const clone = copies[index];
-      if (original.id || original.matches('.top-bar, .view-title, .library-tabs')) clone.style.display = getComputedStyle(original).display;
+    // Never clone hidden tabs or off-screen rows. Preserve the scroll offset
+    // using spacers so the visible part does not jump when it is frozen.
+    function copyVisible(el) {
+      if (el.hidden || el.matches('.view:not(.active)')) return null;
+      const clone = el.cloneNode(false);
+      if (el.id || el.matches('.top-bar, .view-title, .library-tabs')) clone.style.display = getComputedStyle(el).display;
+      // Keep visual selectors without duplicate ids that could hijack live lookups.
+      if (el.id) clone.dataset.frameId=el.id;
       clone.removeAttribute('id'); clone.removeAttribute('autofocus');
-      if (clone.tagName === 'IMG') clone.loading = 'eager';
-    });
+      if (el.matches('.track-list,.yt-results') && el.children.length > 20) {
+        const rows = el.children;
+        let lo = 0, hi = rows.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (rows[mid].getBoundingClientRect().bottom < rect.top) lo = mid + 1;
+          else hi = mid;
+        }
+        const listRect = el.getBoundingClientRect();
+        clone.style.height = listRect.height + 'px';
+        if (lo < rows.length) clone.style.paddingBlock = Math.max(0,rows[lo].getBoundingClientRect().top - listRect.top) + 'px 0px';
+        for (let i=lo; i<rows.length && rows[i].getBoundingClientRect().top <= rect.top+rect.height; i++) {
+          const row = copyVisible(rows[i]);
+          if (row) { row.style.flexShrink = '0'; clone.appendChild(row); }
+        }
+      } else {
+        for (const child of el.childNodes || []) {
+          const item = child.nodeType === 1 ? copyVisible(child) : child.cloneNode(false);
+          if (item) clone.appendChild(item);
+        }
+      }
+      return clone;
+    }
+    const copy = copyVisible(surface);
     Object.assign(copy.style, { position:'absolute', inset:'0', width:'100%', height:'100%', margin:'0', opacity:'1', overflow:'hidden', padding:getComputedStyle(surface).padding });
     copy.inert = true; frame.appendChild(copy);
     const compact = copy.querySelector('.playlist-compact-header');
     if (compact) Object.assign(compact.style, { left:'0', right:'0' });
     const scroll = surface.scrollTop;
-    return { frame, mount() { document.body.appendChild(frame); copy.scrollTop = scroll; }, remove() { frame.remove(); } };
+    const horizontal = surface.querySelector('#quickPlaylists')?.scrollLeft || 0;
+    return { frame, mount() { document.body.appendChild(frame); copy.scrollTop = scroll;
+      const strip = copy.querySelector('[data-frame-id="quickPlaylists"]');
+      if (strip) strip.scrollLeft = horizontal;
+    }, remove() { frame.remove(); } };
+  }
+  let lastRequest = null, animationsInFlight = [];
+  function release() {
+    navigating = false;
+    const queued = lastRequest;
+    lastRequest = null;
+    if (queued) navigate(...queued.args).then(queued.resolve, queued.reject);
   }
   async function navigate(surface, render, direction = 0) {
-    if (navigating) return;
+    if (navigating) {
+      lastRequest?.resolve();
+      const done = new Promise((resolve,reject) => {
+        lastRequest = {args:[surface,render,direction],resolve,reject};
+      });
+      animationsInFlight.forEach(animation => animation.cancel());
+      return done;
+    }
     navigating = true;
-    const opacity = surface.style.opacity, inert = surface.inert;
-    let before, after;
+    const inert = surface.inert, zIndex = surface.style.zIndex;
+    let before;
     try {
-      if (!reduced()) { before = snapshot(surface); before.mount(); surface.style.opacity = '0'; }
+      if (!reduced()) { before = snapshot(surface); before.mount(); }
       surface.inert = true;
-      await render();
-      if (!before) return;
+      await render(before);
+      if (!before || lastRequest) return;
       await new Promise(requestAnimationFrame);
-      after = snapshot(surface); after.mount();
+      if (lastRequest) return;
       const width = surface.clientWidth;
-      const forward = direction > 0, backward = direction < 0;
-      const duration = direction ? 320 : 180;
-      const opts = { duration, easing, fill:'forwards' };
-      if (backward) document.body.appendChild(before.frame);
-      const incoming = after.frame.animate([
-        { transform:`translate3d(${forward ? width : backward ? -width * .22 : 0}px,0,0)`, opacity:direction ? 1 : 0 },
-        { transform:'translate3d(0,0,0)', opacity:1 }
+      const slide = direction > 0 ? width : -width * .22;
+      const opts = {duration:direction ? 275 : 150, easing, fill:'both'};
+      const incoming = surface.animate([
+        { transform:direction ? 'translate3d(' + slide + 'px,0,0)' : 'none', opacity:direction ? 1 : 0 },
+        { transform:'none', opacity:1 }
       ], opts);
+      // The old viewport is the only frozen layer. Slide it out of the way.
+      if (direction > 0) surface.style.zIndex = '41';
       const outgoing = before.frame.animate([
-        { transform:'translate3d(0,0,0)', opacity:1 },
-        { transform:`translate3d(${forward ? -width * .22 : backward ? width : 0}px,0,0)`, opacity:direction ? 1 : 0 }
+        { transform:'none', opacity:1 },
+        { transform:direction ? 'translate3d(' + (direction > 0 ? -width*.22 : width) + 'px,0,0)' : 'none', opacity:direction ? 1 : 0 }
       ], opts);
-      await Promise.all([incoming.finished, outgoing.finished]);
+      animationsInFlight = [incoming, outgoing];
+      await Promise.allSettled(animationsInFlight.map(a => a.finished));
     } finally {
-      surface.style.opacity = opacity; surface.inert = inert;
-      before?.remove(); after?.remove(); navigating = false;
+      animationsInFlight.forEach(a => a.cancel());
+      animationsInFlight = [];
+      surface.inert = inert; surface.style.zIndex = zIndex;
+      before?.remove();
+      release();
     }
   }
   function swipeVisual(surface, previousPage) {
@@ -101,7 +146,7 @@ const WaveMotion = (() => {
         if (back) animations.push(back.frame.animate([{ transform:`translate3d(${-width * .22 * (1 - dx / width)}px,0,0)` }, { transform:`translate3d(${commit ? 0 : -width * .22}px,0,0)` }], options));
         return animations;
       },
-      dispose() { surface.style.opacity = opacity; front.remove(); back?.remove(); navigating = false; }
+      dispose() { surface.style.opacity = opacity; front.remove(); back?.remove(); release(); }
     };
   }
   function edgeBack(surface, content, onBack, blocked = () => false, makeVisual = null) {
