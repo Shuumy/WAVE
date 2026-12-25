@@ -3,11 +3,11 @@
 .home-empty img { width:clamp(120px,45vw,212px); border-radius:20px; box-shadow:0 12px 32px #0002; margin-bottom:16px; }
 .home-empty h3 { font-size:1.55rem; letter-spacing:-.03em; }
 .home-empty p { color:var(--text-secondary); line-height:1.5; max-width:32ch; }
-#resumeCard {
+:is(#resumeCard,[data-frame-id="resumeCard"]) {
   display:flex; align-items:center; width:100%; gap:clamp(10px,3vw,20px); text-align:start; padding:12px;
   color:var(--text-primary); background:var(--bg-tertiary); border-radius:18px; margin-bottom:24px;
 }
-#resumeCard img { width:clamp(68px,22vw,116px); border-radius:10px; }
+:is(#resumeCard,[data-frame-id="resumeCard"]) img { width:clamp(68px,22vw,116px); border-radius:10px; }
 .resume-copy { display:grid; gap:4px; min-width:0; flex:1; }
 .resume-copy small { color:var(--accent); font-weight:650; font-size:.8rem; }
 .resume-copy strong { font-size:1.15rem; letter-spacing:-.025em; }
@@ -15,13 +15,13 @@
 .resume-copy>* , .playlist-card-name, .playlist-card-count, .sort-pill span {
   white-space:nowrap; text-overflow:ellipsis; overflow:hidden; min-width:0;
 }
-#homeContent .section { margin-bottom:24px; }
-#homeContent .section-title { font-size:1.25rem; letter-spacing:-.025em; font-weight:700; margin-bottom:12px; color:var(--text-primary); }
+:is(#homeContent,[data-frame-id="homeContent"]) .section { margin-bottom:24px; }
+:is(#homeContent,[data-frame-id="homeContent"]) .section-title { font-size:1.25rem; letter-spacing:-.025em; font-weight:700; margin-bottom:12px; color:var(--text-primary); }
 .added-header { display:flex; align-items:baseline; gap:8px; justify-content:space-between; }
-#seeLibrary { color:var(--accent); font-size:.9rem; min-height:44px; }
-#quickPlaylists { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:none; }
-#quickPlaylists .playlist-card { scroll-snap-align:start; flex:0 0 clamp(126px,38vw,180px); }
-#libraryContent .playlists-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(144px,47%),1fr)); gap:14px; margin-block:18px; }
+:is(#seeLibrary,[data-frame-id="seeLibrary"]) { color:var(--accent); font-size:.9rem; min-height:44px; }
+:is(#quickPlaylists,[data-frame-id="quickPlaylists"]) { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x proximity; scrollbar-width:none; }
+:is(#quickPlaylists,[data-frame-id="quickPlaylists"]) .playlist-card { scroll-snap-align:start; flex:0 0 clamp(126px,38vw,180px); }
+:is(#libraryContent,[data-frame-id="libraryContent"]) .playlists-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(144px,47%),1fr)); gap:14px; margin-block:18px; }
 .playlist-card.has-cover { position:relative; border-radius:15px; }
 .playlist-card-name,.playlist-card-count { display:block; }
 .playlist-card-name { font-size:1rem; }
@@ -41,48 +41,48 @@ html .playlist-card-count,html[data-theme=light] .playlist-card-count { color:#e
 .order-shuffle.icon-btn { width:44px; height:44px; color:var(--text-primary); flex:none; }
 .round-play { width:44px; height:44px; border-radius:50%; flex:none; display:grid; place-items:center; background:var(--action); color:#111; }
 .round-play svg { width:22px; height:22px; }
-#nameSheet {
+:is(#nameSheet,[data-frame-id="nameSheet"]) {
   width:min(94%,408px); border:none; margin:auto; padding:22px; background:var(--bg-secondary); color:var(--text-primary);
   border-radius:22px; box-shadow:0 8px 36px #0004;
 }
-#nameSheet::backdrop { background:#0009; }
-#nameSheet input { display:block; border:1px solid var(--border); background:var(--bg-tertiary); width:100%; padding:14px 12px; margin:20px 0; border-radius:12px; color:inherit; font-size:1rem; }
-#nameSheet h2 { font-size:1.25rem; }
-#nameSheet form div { display:flex; justify-content:space-between; gap:8px; }
-#submitName:disabled { opacity:.45; }
+:is(#nameSheet,[data-frame-id="nameSheet"])::backdrop { background:#0009; }
+:is(#nameSheet,[data-frame-id="nameSheet"]) input { display:block; border:1px solid var(--border); background:var(--bg-tertiary); width:100%; padding:14px 12px; margin:20px 0; border-radius:12px; color:inherit; font-size:1rem; }
+:is(#nameSheet,[data-frame-id="nameSheet"]) h2 { font-size:1.25rem; }
+:is(#nameSheet,[data-frame-id="nameSheet"]) form div { display:flex; justify-content:space-between; gap:8px; }
+:is(#submitName,[data-frame-id="submitName"]):disabled { opacity:.45; }
 
-#playlistCompactHeader {
+:is(#playlistCompactHeader,[data-frame-id="playlistCompactHeader"]) {
   opacity:1; pointer-events:auto; background:rgba(var(--playlist-deep),var(--header,0)); transition:none;
   grid-template-columns:44px minmax(0,1fr) 44px;
   -webkit-backdrop-filter:none; backdrop-filter:none;
 }
-#playlistCompactHeader button { color:#fff; background:#0002; border-radius:50%; }
-#playlistCompactName { opacity:var(--collapse,0); font-size:1rem; }
+:is(#playlistCompactHeader,[data-frame-id="playlistCompactHeader"]) button { color:#fff; background:#0002; border-radius:50%; }
+:is(#playlistCompactName,[data-frame-id="playlistCompactName"]) { opacity:var(--collapse,0); font-size:1rem; }
 .playlist-open .playlist-hero { padding-top:calc(58px + var(--safe-top)); padding-bottom:12px; margin-bottom:0; }
-#playlistCoverBtn { width:clamp(128px,min(56vw,34dvh),300px); border-radius:12px; overflow:hidden; }
-#playlistCoverBtn img { border-radius:inherit; }
-#playlistCoverBtn .playlist-cover-overlay { color:white; font-size:1rem; font-weight:600; }
+:is(#playlistCoverBtn,[data-frame-id="playlistCoverBtn"]) { width:clamp(128px,min(56vw,34dvh),300px); border-radius:12px; overflow:hidden; }
+:is(#playlistCoverBtn,[data-frame-id="playlistCoverBtn"]) img { border-radius:inherit; }
+:is(#playlistCoverBtn,[data-frame-id="playlistCoverBtn"]) .playlist-cover-overlay { color:white; font-size:1rem; font-weight:600; }
 .playlist-detail-info { display:flex; align-items:center; gap:8px; }
 .pl-meta { flex:1; min-width:0; }
-#playlistNameSpan { font-size:clamp(1.45rem,6.6vw,2rem); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+:is(#playlistNameSpan,[data-frame-id="playlistNameSpan"]) { font-size:clamp(1.45rem,6.6vw,2rem); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
 .pl-meta p { font-size:.875rem; text-transform:none; letter-spacing:0; }
 .playlist-detail-actions { margin:0; align-items:center; flex-wrap:nowrap; gap:6px; }
-#playlistPlayBtn { width:52px; height:52px; }
-#playlistSortZone { display:flex; align-items:center; gap:10px; padding-bottom:8px; margin-bottom:8px; border-bottom:1px solid var(--border); }
-#playlistSortZone .sort-row { order:1; margin:0; flex:1; }
-#playlistSortZone .sort-pill svg { display:none; }
-#playlistSortZone .add-tracks { padding-inline-start:0; }
-#playlistSortZone .import-btn { margin:auto; }
+:is(#playlistPlayBtn,[data-frame-id="playlistPlayBtn"]) { width:52px; height:52px; }
+:is(#playlistSortZone,[data-frame-id="playlistSortZone"]) { display:flex; align-items:center; gap:10px; padding-bottom:8px; margin-bottom:8px; border-bottom:1px solid var(--border); }
+:is(#playlistSortZone,[data-frame-id="playlistSortZone"]) .sort-row { order:1; margin:0; flex:1; }
+:is(#playlistSortZone,[data-frame-id="playlistSortZone"]) .sort-pill svg { display:none; }
+:is(#playlistSortZone,[data-frame-id="playlistSortZone"]) .add-tracks { padding-inline-start:0; }
+:is(#playlistSortZone,[data-frame-id="playlistSortZone"]) .import-btn { margin:auto; }
 .organizer-hint { color:var(--text-secondary); font-size:.9rem; }
 .organizer-foot button { font-size:.85rem; line-height:1.2; }
 .playlist-option { width:100%; min-height:50px; text-align:start; }
 @media (max-width:375px) {
   .sort-row .sort-pill:nth-child(2) svg { display:none; }
   .library-tabs .tab-btn { padding-inline:12px; }
-  #playlistSortZone .sort-pill:first-child { flex:1; }
+  :is(#playlistSortZone,[data-frame-id="playlistSortZone"]) .sort-pill:first-child { flex:1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #playlistCoverBtn { transform:none; }
+  :is(#playlistCoverBtn,[data-frame-id="playlistCoverBtn"]) { transform:none; }
 }
 .modal-track-option { width:100%; text-align:start; }
 .modal-track-option .track-meta-title { font-size:1rem; }

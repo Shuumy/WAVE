@@ -73,6 +73,7 @@
   <link rel="stylesheet" href="./css/interface.css">
   <link rel="stylesheet" href="./css/listening.css">
   <link rel="stylesheet" href="./css/collection.css">
+  <link rel="stylesheet" href="./css/discovery.css">
 </head>
 <body>
   <div id="app" class="no-player">
@@ -134,7 +135,20 @@
       <!-- RECHERCHER -->
       <section class="view" id="viewSearch">
         <h2 class="view-title">Rechercher</h2>
-        <p class="view-subtitle">Recherche et écoute sur YouTube. Sur iPhone, importe tes propres fichiers pour les conserver hors ligne.</p>
+        <div class="source-tabs" role="group" aria-label="Rechercher">
+          <button type="button" aria-pressed="true" aria-controls="localSearch" data-i18n>Ma musique</button>
+          <button type="button" aria-pressed="false" aria-controls="onlineSearch">YouTube</button>
+        </div>
+        <div id="localSearch">
+          <div class="search-bar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input id="localQuery" type="search" autocomplete="off" maxlength="200" placeholder="Titre, artiste, album ou playlist" aria-label="Rechercher dans la bibliothèque">
+          </div>
+          <p class="search-status" id="localStatus" role="status"></p>
+          <div id="localLists" class="playlists-grid"></div>
+          <div id="localTracks" class="track-list"></div>
+        </div>
+        <div id="onlineSearch" hidden>
         <div class="yt-search-bar">
           <svg viewBox="0 0 24 24" fill="#ff0000" width="16" height="16" style="flex-shrink:0">
             <path d="M23.5 6.2c-.3-1-1-1.8-2-2.1C19.6 3.5 12 3.5 12 3.5s-7.6 0-9.5.6c-1 .3-1.7 1.1-2 2.1C0 8.1 0 12 0 12s0 3.9.5 5.8c.3 1 1 1.8 2 2.1 1.9.6 9.5.6 9.5.6s7.6 0 9.5-.6c1-.3 1.7-1.1 2-2.1.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/>
@@ -144,7 +158,9 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </button>
         </div>
+        <p class="search-status" id="ytStatus" role="status" data-i18n>Ouvrir sur YouTube</p>
         <div id="ytResults" class="yt-results"></div>
+        </div>
       </section>
 
       <!-- BIBLIOTHÈQUE -->
@@ -168,7 +184,11 @@
       <!-- IMPORTER -->
       <section class="view" id="viewImport">
         <h2 class="view-title">Importer</h2>
-        <p class="view-subtitle">MP3, WAV, OGG, FLAC, AAC, M4A — stockés hors-ligne</p>
+        <div class="source-tabs" role="group" aria-label="Importer">
+          <button type="button" id="chooseFilesTab" aria-pressed="true" aria-controls="localImport" data-i18n>Fichiers</button>
+          <button type="button" aria-pressed="false" aria-controls="audioLinkForm" data-i18n>Lien</button>
+        </div>
+        <div id="localImport">
         <div class="import-dropzone" id="importDropzone">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -177,26 +197,26 @@
           </svg>
           <p class="dropzone-text">Glisse tes fichiers audio ici</p>
           <p class="dropzone-or">ou</p>
-          <label class="import-btn" for="fileInput">Choisir des fichiers</label>
+          <button id="pickFiles" class="import-btn" type="button" data-i18n>Choisir des fichiers</button>
           <!-- accept limité aux formats audio courants, sans video/* (moins de surface d'attaque) -->
           <input type="file" id="fileInput" accept=".mp3,.wav,.ogg,.flac,.aac,.m4a,.opus,.webm,.aif,.aiff,.caf,.wma,.amr" multiple hidden>
           <p class="dropzone-formats">MP3 · WAV · OGG · FLAC · AAC · M4A</p>
         </div>
-        <div id="importProgress" hidden>
+        </div>
+        <div id="importProgress" hidden role="status">
           <div class="import-progress-bar"><div class="import-progress-fill" id="importProgressFill"></div></div>
           <p class="import-progress-text" id="importProgressText">Importation...</p>
         </div>
 
-        <div class="external-download-divider">Télécharger ou importer depuis YouTube</div>
-        <form id="audioLinkForm" class="audio-link-form">
+        <form id="audioLinkForm" class="audio-link-form" hidden>
           <label for="audioLinkUrl">Lien de la vidéo</label>
           <input id="audioLinkUrl" name="url" type="url" required maxlength="2048"
                  placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" inputmode="url">
           <div class="audio-link-actions">
             <label for="audioLinkFormat">Format</label>
             <select id="audioLinkFormat" name="format"><option value="mp3">MP3</option><option value="m4a">M4A</option></select>
-            <label for="audioLinkProvider">Service</label>
-            <select id="audioLinkProvider" name="provider" aria-describedby="audioProviderStatus"><option value="">Serveur WAVE</option><option value="cobalt" disabled>Cobalt — indisponible</option><option value="piped" disabled>Piped — indisponible</option></select>
+            <label for="audioLinkProvider" hidden>Service</label>
+            <select hidden id="audioLinkProvider" name="provider" aria-describedby="audioProviderStatus"><option value="">Serveur WAVE</option><option value="cobalt" disabled>Cobalt — indisponible</option><option value="piped" disabled>Piped — indisponible</option></select>
             <button id="audioLinkDirect" class="import-btn" type="submit" name="action" value="download" disabled>Télécharger l’audio</button>
             <button id="audioLinkSubmit" class="import-btn" type="submit" name="action" value="import" disabled>Convertir et importer</button>
           </div>
@@ -207,6 +227,11 @@
           <a id="audioLinkDownload" class="import-btn" hidden>Télécharger le fichier audio</a>
           <button id="audioLinkSave" class="import-btn" type="button" hidden>Réessayer l’ajout à la bibliothèque</button>
         </form>
+        <section id="importSummary" hidden aria-live="polite"></section>
+        <details id="corrections" hidden>
+          <summary data-i18n>Corrections récentes</summary>
+          <div id="correctionList"></div>
+        </details>
       </section>
     </main>
 
@@ -382,7 +407,7 @@
   </div>
 
   <!-- Toast -->
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMessage"></span></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastMessage"></span><button type="button" id="toastRetry" hidden data-i18n>Réessayer</button></div>
 
   <!-- Confirm Modal -->
   <div class="confirm-overlay" id="confirmModal" hidden>
