@@ -79,10 +79,6 @@
   const btnSkipFwd        = $('#btnSkipFwd');
   const btnShuffle        = $('#btnShuffle');
   const btnRepeat         = $('#btnRepeat');
-  const progressBar       = $('#progressBar');
-  const progressFill      = $('#progressFill');
-  const currentTimeEl     = $('#currentTime');
-  const totalTimeEl       = $('#totalTime');
   const volumeBar         = $('#volumeBar');
   const volumeFill        = $('#volumeFill');
   const btnVolume         = $('#btnVolume');
@@ -924,7 +920,7 @@
           const img = document.createElement('img'); img.src = sanitizeURL(generateArtwork(current)); img.alt = '';
           host.replaceChildren(img);
         }
-        if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title, artist, album:current.album || '' });
+        Player.updateMediaMetadata(current);
       }
       closeTrackEdit(); refreshAllViews(); showToast('Morceau mis à jour');
     } catch { showToast('Impossible de modifier le morceau'); }
@@ -997,7 +993,8 @@
         playerFavorite.classList.toggle('active', isFav);
         playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
         playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
-        nowPlayingFav.classList.toggle('active', isFav);
+        nowPlayingFav.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
+    nowPlayingFav.classList.toggle('active', isFav);
         nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
       }
     });
@@ -1523,16 +1520,10 @@
   });
 
   // ===== Now Playing Screen =====
-  const nowPlayingScreen = $('#nowPlayingScreen');
-  const nowPlayingClose  = $('#nowPlayingClose');
   const nowPlayingArtwork= $('#nowPlayingArtwork');
   const nowPlayingTitle  = $('#nowPlayingTitle');
   const nowPlayingArtist = $('#nowPlayingArtist');
   const nowPlayingFav    = $('#nowPlayingFav');
-  const npProgressBar    = $('#npProgressBar');
-  const npProgressFill   = $('#npProgressFill');
-  const npCurrentTime    = $('#npCurrentTime');
-  const npTotalTime      = $('#npTotalTime');
   const npBtnShuffle     = $('#npBtnShuffle');
   const npBtnPrev        = $('#npBtnPrev');
   const npBtnSkipBack    = $('#npBtnSkipBack');
@@ -1541,71 +1532,16 @@
   const npBtnNext        = $('#npBtnNext');
   const npBtnRepeat      = $('#npBtnRepeat');
 
-  function openNowPlaying() {
-    WaveMotion.open(nowPlayingScreen);
-    document.body.classList.add('np-open');
-    // Sync current state into NP screen
-    const track = Player.getCurrentTrack();
-    if (track) {
-      nowPlayingTitle.textContent  = track.title;
-      nowPlayingArtist.textContent = track.artist;
-      const artImg = document.createElement('img');
-      artImg.src = sanitizeURL(generateArtwork(track)) || generateArtwork(track);
-      artImg.alt = '';
-      nowPlayingArtwork.innerHTML = '';
-      nowPlayingArtwork.appendChild(artImg);
-      {
-        const isFav = favoriteIds.has(track.id);
-        nowPlayingFav.classList.toggle('active', isFav);
-        nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
-      }
-    }
-    npBtnPlay.classList.toggle('is-playing', Player.getIsPlaying());
-    npBtnShuffle.classList.toggle('active', shuffleActive);
-    updateRepeatButtons(repeatMode);
-  }
-  function closeNowPlaying() {
-    WaveMotion.close(nowPlayingScreen);
-    document.body.classList.remove('np-open');
-  }
-  nowPlayingClose.addEventListener('click', closeNowPlaying);
-
-  // Swipe-up on player bar → open Now Playing
   const playerBar = $('#playerBar');
   function setMiniPlayerVisible(visible) {
     playerBar.hidden = !visible;
     $('#app').classList.toggle('no-player', !visible);
   }
-  let swipeStartY = null;
-  playerBar.addEventListener('touchstart', (e) => {
-    swipeStartY = e.touches[0].clientY;
-  }, { passive: true });
-  playerBar.addEventListener('touchend', (e) => {
-    if (swipeStartY === null) return;
-    const dy = swipeStartY - e.changedTouches[0].clientY;
-    if (dy > 35) openNowPlaying();
-    swipeStartY = null;
-  }, { passive: true });
-
-  // Swipe-down on NP screen → close
-  let npSwipeY = null;
-  nowPlayingScreen.addEventListener('touchstart', (e) => {
-    if (e.target.closest('.np-progress-bar,.now-playing-controls')) return;
-    npSwipeY = e.touches[0].clientY;
-  }, { passive: true });
-  nowPlayingScreen.addEventListener('touchend', (e) => {
-    if (npSwipeY === null) return;
-    const dy = e.changedTouches[0].clientY - npSwipeY;
-    if (dy > 60) closeNowPlaying();
-    npSwipeY = null;
-  }, { passive: true });
-
-  // Click on track info in mini-player → open Now Playing
-  const playerTrackInfoArea = $('.player-track-info');
-  playerTrackInfoArea.addEventListener('click', (e) => {
-    if (e.target.closest('.favorite-btn')) return;
-    openNowPlaying();
-  });
+  WaveListening.mount(()=>ytMode ? {
+    duration:ytPlayer?.getDuration?.() || 0,
+    seek:seconds=>ytPlayer?.seekTo?.(seconds,true)
+  } : null);
+  updateRepeatButtons(repeatMode);
 
   // NP screen controls mirror main player
   npBtnPlay.addEventListener('click', () => btnPlay.click());
@@ -1613,13 +1549,18 @@
   npBtnNext.addEventListener('click', () => btnNext.click());
   npBtnShuffle.addEventListener('click', () => btnShuffle.click());
   npBtnRepeat.addEventListener('click', () => btnRepeat.click());
-  npBtnSkipBack.addEventListener('click', () => Player.seekRelative(-10));
-  npBtnSkipFwd.addEventListener('click',  () => Player.seekRelative(10));
+  function jump(seconds) {
+    if (ytMode) ytPlayer?.seekTo?.(Math.max(0,(ytPlayer.getCurrentTime?.()||0)+seconds),true);
+    else Player.seekRelative(seconds);
+  }
+  npBtnSkipBack.addEventListener('click', () => jump(-10));
+  npBtnSkipFwd.addEventListener('click',  () => jump(10));
 
   // NP screen favorite button
   nowPlayingFav.addEventListener('click', async () => {
     const track = Player.getCurrentTrack(); if (!track) return;
     const isFav = await toggleFavorite(track.id);
+    nowPlayingFav.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
     nowPlayingFav.classList.toggle('active', isFav);
     nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
     playerFavorite.classList.toggle('active', isFav);
@@ -1633,28 +1574,9 @@
     showToast(isFav ? 'Ajouté aux favoris' : 'Retiré des favoris');
   });
 
-  // NP progress bar seek
-  let npDragging = false;
-  function npSeekFrac(e) {
-    const r = npProgressBar.getBoundingClientRect();
-    const x = e.touches ? e.touches[0].clientX : e.clientX;
-    const f = Math.max(0, Math.min(1, (x - r.left) / r.width));
-    npProgressFill.style.width = `${f * 100}%`;
-    return f;
-  }
-  npProgressBar.addEventListener('mousedown', (e) => {
-    npDragging = true; npProgressBar.classList.add('dragging'); Player.seek(npSeekFrac(e));
-    const mv = (ev) => Player.seek(npSeekFrac(ev));
-    const up = () => { npDragging = false; npProgressBar.classList.remove('dragging'); document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); };
-    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
-  });
-  npProgressBar.addEventListener('touchstart', (e) => { e.preventDefault(); npDragging = true; npProgressBar.classList.add('dragging'); Player.seek(npSeekFrac(e)); }, { passive: false });
-  npProgressBar.addEventListener('touchmove',  (e) => { e.preventDefault(); if (npDragging) Player.seek(npSeekFrac(e)); }, { passive: false });
-  npProgressBar.addEventListener('touchend',   () => { npDragging = false; npProgressBar.classList.remove('dragging'); });
-
   // ===== Player Events =====
   Player.on('cleared', () => {
-    closeNowPlaying();
+    WaveListening.close();
     setMiniPlayerVisible(false);
   });
   Player.on('trackchange', async (track) => {
@@ -1678,11 +1600,13 @@
     npImg.alt = '';
     nowPlayingArtwork.innerHTML = '';
     nowPlayingArtwork.appendChild(npImg);
+    WaveListening.colors(npImg,track.color);
 
     const isFav = favoriteIds.has(track.id);
     playerFavorite.classList.toggle('active', isFav);
     playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
     playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
+    nowPlayingFav.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
     nowPlayingFav.classList.toggle('active', isFav);
     nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
 
@@ -1695,28 +1619,6 @@
       if (isThis && !ind) aw.insertAdjacentHTML('beforeend', `<div class="playing-indicator"><div class="bars"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div></div>`);
       else if (!isThis && ind) ind.remove();
     });
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, album: track.album||'' });
-    }
-  });
-  Player.on('statechange', ({ playing }) => {
-    btnPlay.classList.toggle('is-playing', playing);
-    npBtnPlay.classList.toggle('is-playing', playing);
-  });
-  let isDragging = false;
-  Player.on('timeupdate', ({ currentTime, duration }) => {
-    if (!duration) return;
-    const pct = `${(currentTime / duration) * 100}%`;
-    if (!isDragging) {
-      progressFill.style.width = pct;
-      currentTimeEl.textContent = formatDuration(currentTime);
-      totalTimeEl.textContent   = formatDuration(duration);
-    }
-    if (!npDragging) {
-      npProgressFill.style.width = pct;
-      npCurrentTime.textContent  = formatDuration(currentTime);
-      npTotalTime.textContent    = formatDuration(duration);
-    }
   });
   Player.on('error', ({ message }) => showToast(message));
 
@@ -1748,8 +1650,8 @@
     if (ytMode) { if (ytCurrentIndex < ytSearchResults.length - 1) playYouTubeVideo(ytCurrentIndex + 1); return; }
     Player.next();
   });
-  btnSkipBack.addEventListener('click', () => Player.seekRelative(-10));
-  btnSkipFwd.addEventListener('click',  () => Player.seekRelative(10));
+  btnSkipBack.addEventListener('click', () => jump(-10));
+  btnSkipFwd.addEventListener('click',  () => jump(10));
   btnShuffle.addEventListener('click', () => {
     shuffleActive = Player.toggleShuffle();
     btnShuffle.classList.toggle('active', shuffleActive);
@@ -1776,24 +1678,6 @@
     showToast({ none:'Répétition désactivée', all:'Répéter tout', one:'Répéter un seul' }[repeatMode]);
   });
 
-  // Progress
-  function seekFrac(e) {
-    const r = progressBar.getBoundingClientRect();
-    const x = e.touches ? e.touches[0].clientX : e.clientX;
-    const f = Math.max(0, Math.min(1, (x-r.left)/r.width));
-    progressFill.style.width = `${f*100}%`;
-    return f;
-  }
-  progressBar.addEventListener('mousedown', (e) => {
-    isDragging = true; progressBar.classList.add('dragging'); Player.seek(seekFrac(e));
-    const mv = (ev) => Player.seek(seekFrac(ev));
-    const up = () => { isDragging = false; progressBar.classList.remove('dragging'); document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); };
-    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
-  });
-  progressBar.addEventListener('touchstart', (e) => { e.preventDefault(); isDragging = true; progressBar.classList.add('dragging'); Player.seek(seekFrac(e)); }, { passive:false });
-  progressBar.addEventListener('touchmove',  (e) => { e.preventDefault(); if(isDragging) Player.seek(seekFrac(e)); }, { passive:false });
-  progressBar.addEventListener('touchend',   () => { isDragging = false; progressBar.classList.remove('dragging'); });
-
   // Volume
   function setVolFrac(e) {
     const r = volumeBar.getBoundingClientRect();
@@ -1817,6 +1701,7 @@
     playerFavorite.classList.toggle('active', isFav);
     playerFavorite.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
     playerFavorite.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
+    nowPlayingFav.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
     nowPlayingFav.classList.toggle('active', isFav);
     nowPlayingFav.querySelector('svg').setAttribute('fill', isFav ? 'currentColor' : 'none');
     showToast(isFav ? 'Ajouté aux favoris' : 'Retiré des favoris');
@@ -1826,15 +1711,6 @@
       btn.setAttribute('aria-label', isFav ? 'Retirer des favoris' : 'Ajouter aux favoris');
     });
   });
-
-  if ('mediaSession' in navigator) {
-    navigator.mediaSession.setActionHandler('play',           () => Player.togglePlay());
-    navigator.mediaSession.setActionHandler('pause',          () => Player.pause());
-    navigator.mediaSession.setActionHandler('previoustrack',  () => btnPrev.click());
-    navigator.mediaSession.setActionHandler('nexttrack',      () => btnNext.click());
-    navigator.mediaSession.setActionHandler('seekbackward',   (d) => Player.seekRelative(-(d && d.seekOffset ? d.seekOffset : 10)));
-    navigator.mediaSession.setActionHandler('seekforward',    (d) => Player.seekRelative(d && d.seekOffset ? d.seekOffset : 10));
-  }
 
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input,textarea,button,select,[role=slider],[contenteditable=true]')) return;
@@ -2040,6 +1916,15 @@
     ytCurrentIndex = index;
     ytCurrentVideo = { videoId, title:item.title||'', artist:item.uploaderName||'', thumbnail:thumb };
     ytMode = true;
+    document.body.classList.add('video-mode');
+    WaveListening.progress(0,0,true);
+    nowPlayingTitle.textContent=ytCurrentVideo.title;
+    nowPlayingArtist.textContent=ytCurrentVideo.artist;
+    const cover=new Image();
+    cover.alt=''; cover.src=thumb || generateArtwork(ytCurrentVideo);
+    nowPlayingArtwork.replaceChildren(cover);
+    playerArtwork.replaceChildren(cover.cloneNode());
+    WaveListening.colors(cover);
     Player.pause();
     setMiniPlayerVisible(true);
 
@@ -2047,16 +1932,7 @@
     playerTitle.textContent  = item.title || '';
     playerArtist.textContent = item.uploaderName || '';
 
-    // Artwork via DOM API
-    if (thumb) {
-      const img = document.createElement('img');
-      img.src = thumb;
-      img.alt = '';
-      playerArtwork.innerHTML = '';
-      playerArtwork.appendChild(img);
-    }
-
-    btnPlay.classList.add('is-playing');
+    WaveListening.state(false);
     playerFavorite.style.display = 'none';
     $$('.yt-result-item').forEach(el => el.classList.remove('yt-playing'));
     const el = document.querySelector(`.yt-result-item[data-index="${index}"]`);
@@ -2115,11 +1991,11 @@
 
   function onYTStateChange(event) {
     if (!ytMode) return;
-    if (event.data === YT.PlayerState.PLAYING) { btnPlay.classList.add('is-playing'); startYTProgress(); }
-    else if (event.data === YT.PlayerState.PAUSED) { btnPlay.classList.remove('is-playing'); stopYTProgress(); }
+    if (event.data === YT.PlayerState.PLAYING) { WaveListening.state(true); startYTProgress(); }
+    else if (event.data === YT.PlayerState.PAUSED) { WaveListening.state(false); stopYTProgress(); }
     else if (event.data === YT.PlayerState.ENDED) {
       if (ytCurrentIndex < ytSearchResults.length-1) playYouTubeVideo(ytCurrentIndex+1);
-      else { btnPlay.classList.remove('is-playing'); stopYTProgress(); }
+      else { WaveListening.state(false); stopYTProgress(); }
     }
   }
   function startYTProgress() {
@@ -2127,7 +2003,7 @@
     ytProgressInterval = setInterval(() => {
       if (!ytPlayer || typeof ytPlayer.getCurrentTime !== 'function') return;
       const ct = ytPlayer.getCurrentTime(), dur = ytPlayer.getDuration();
-      if (dur > 0) { progressFill.style.width=`${(ct/dur)*100}%`; currentTimeEl.textContent=formatDuration(ct); totalTimeEl.textContent=formatDuration(dur); }
+      if (dur > 0) WaveListening.progress(ct,dur);
     }, 500);
   }
   function stopYTProgress() { if(ytProgressInterval){clearInterval(ytProgressInterval);ytProgressInterval=null;} }
@@ -2146,6 +2022,7 @@
 
   function exitYTMode() {
     ytMode = false; ytCurrentVideo = null;
+    document.body.classList.remove('video-mode');
     if (!Player.getCurrentTrack()) setMiniPlayerVisible(false);
     stopYTProgress();
     if (ytPlayer && typeof ytPlayer.stopVideo === 'function') ytPlayer.stopVideo();
@@ -2275,7 +2152,7 @@
       Object.assign(current,updated);
       playerTitle.textContent=nowPlayingTitle.textContent=updated.title;
       playerArtist.textContent=nowPlayingArtist.textContent=updated.artist;
-      if('mediaSession' in navigator) navigator.mediaSession.metadata=new MediaMetadata({title:updated.title,artist:updated.artist,album:updated.album||''});
+      Player.updateMediaMetadata(current);
     }
     // Update just the labels: a background response must not rebuild a scrolling playlist.
     $$('.track-item').forEach(row=>{if(row.dataset.trackId===updated.id){

@@ -71,6 +71,7 @@
   <link rel="stylesheet" href="./css/style.css">
   <link rel="stylesheet" href="./css/ratings.css">
   <link rel="stylesheet" href="./css/interface.css">
+  <link rel="stylesheet" href="./css/listening.css">
 </head>
 <body>
   <div id="app" class="no-player">
@@ -218,6 +219,7 @@
       <div class="player-progress-row">
         <span class="time" id="currentTime">0:00</span>
         <div class="progress-bar" id="progressBar">
+          <input type="range" min="0" max="1000" value="0" aria-label="Position de lecture">
           <div class="progress-fill" id="progressFill">
             <div class="progress-thumb" id="progressThumb"></div>
           </div>
@@ -226,38 +228,38 @@
       </div>
       <div class="player-main-row">
         <div class="player-track-info">
-          <div class="player-artwork" id="playerArtwork">
+          <button id="expandPlayer" aria-label="Ouvrir le lecteur"><span class="player-artwork" id="playerArtwork">
             <svg viewBox="0 0 200 200" width="18" height="18">
               <path d="M 87 36 L 87 108 A 13 13 0 0 1 113 108 L 113 36" stroke="#404040" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
               <line x1="100" y1="121" x2="100" y2="170" stroke="#404040" stroke-width="12" stroke-linecap="round"/>
             </svg>
-          </div>
-          <div class="player-details">
+          </span>
+          <span class="player-details">
             <span class="player-title" id="playerTitle">Aucun morceau</span>
             <span class="player-artist" id="playerArtist">—</span>
-          </div>
+          </span></button>
           <button class="icon-btn favorite-btn" id="playerFavorite" aria-label="Ajouter aux favoris" title="Favori">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
           </button>
         </div>
         <div class="player-controls">
-          <button class="icon-btn" id="btnShuffle">
+          <button class="icon-btn" id="btnShuffle" aria-label="Lecture aléatoire">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
           </button>
-          <button class="icon-btn" id="btnPrev">
+          <button class="icon-btn" id="btnPrev" aria-label="Précédent">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
           </button>
           <button class="icon-btn skip-btn" id="btnSkipBack" aria-label="Reculer 10s">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 5V1l-5 5 5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6h-2c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/><text x="12" y="16" text-anchor="middle" font-size="5.5" font-family="sans-serif" font-weight="bold">10</text></svg>
           </button>
-          <button class="play-btn" id="btnPlay">
+          <button class="play-btn" id="btnPlay" aria-label="Lire">
             <svg class="icon-play"  viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
             <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
           </button>
           <button class="icon-btn skip-btn" id="btnSkipFwd" aria-label="Avancer 10s">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/><text x="12" y="16" text-anchor="middle" font-size="5.5" font-family="sans-serif" font-weight="bold">10</text></svg>
           </button>
-          <button class="icon-btn" id="btnNext">
+          <button class="icon-btn" id="btnNext" aria-label="Suivant">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
           </button>
           <button class="icon-btn" id="btnRepeat" aria-label="Répétition désactivée" title="Répétition désactivée">
@@ -265,7 +267,7 @@
           </button>
         </div>
         <div class="player-extra">
-          <button class="icon-btn" id="btnVolume">
+          <button class="icon-btn" id="btnVolume" aria-label="Volume">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
           </button>
           <div class="volume-bar" id="volumeBar"><div class="volume-fill" id="volumeFill"></div></div>
@@ -275,10 +277,12 @@
   </div>
 
   <!-- Now Playing Screen -->
-  <div class="now-playing-screen" id="nowPlayingScreen" hidden>
+  <div class="now-playing-screen" id="nowPlayingScreen" role="dialog" aria-modal="true" aria-labelledby="nowPlayingTitle" hidden>
+    <div class="np-head"><span data-i18n>En lecture</span>
     <button class="now-playing-close" id="nowPlayingClose" aria-label="Réduire">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
     </button>
+    </div>
     <div class="now-playing-artwork-wrap" id="nowPlayingArtwork">
       <svg viewBox="0 0 200 200" width="48" height="48"><path d="M 87 36 L 87 108 A 13 13 0 0 1 113 108 L 113 36" stroke="#404040" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/><line x1="100" y1="121" x2="100" y2="170" stroke="#404040" stroke-width="12" stroke-linecap="round"/></svg>
     </div>
@@ -287,12 +291,13 @@
         <div class="now-playing-title" id="nowPlayingTitle">Aucun morceau</div>
         <div class="now-playing-artist" id="nowPlayingArtist">—</div>
       </div>
-      <button class="icon-btn now-playing-fav" id="nowPlayingFav">
+      <button class="icon-btn now-playing-fav" id="nowPlayingFav" aria-label="Ajouter aux favoris">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
       </button>
     </div>
     <div class="now-playing-progress-wrap">
       <div class="progress-bar np-progress-bar" id="npProgressBar">
+          <input type="range" min="0" max="1000" value="0" aria-label="Position de lecture">
         <div class="progress-fill" id="npProgressFill"><div class="progress-thumb"></div></div>
       </div>
       <div class="now-playing-times">
@@ -301,30 +306,36 @@
       </div>
     </div>
     <div class="now-playing-controls">
-      <button class="icon-btn" id="npBtnShuffle">
+      <button class="icon-btn" id="npBtnShuffle" aria-label="Lecture aléatoire">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
       </button>
-      <button class="icon-btn" id="npBtnPrev">
+      <button class="icon-btn" id="npBtnPrev" aria-label="Précédent">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
       </button>
       <button class="icon-btn skip-btn np-skip-btn" id="npBtnSkipBack" aria-label="Reculer 10s">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 5V1l-5 5 5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6h-2c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/><text x="12" y="16" text-anchor="middle" font-size="5.5" font-family="sans-serif" font-weight="bold">10</text></svg>
       </button>
-      <button class="play-btn" id="npBtnPlay">
+      <button class="play-btn" id="npBtnPlay" aria-label="Lire">
         <svg class="icon-play"  viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
         <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
       </button>
       <button class="icon-btn skip-btn np-skip-btn" id="npBtnSkipFwd" aria-label="Avancer 10s">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/><text x="12" y="16" text-anchor="middle" font-size="5.5" font-family="sans-serif" font-weight="bold">10</text></svg>
       </button>
-      <button class="icon-btn" id="npBtnNext">
+      <button class="icon-btn" id="npBtnNext" aria-label="Suivant">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
       </button>
+      <button id="openQueue" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h18M3 11h10M3 17h8"/><path d="M16 13v7l5-3.5Z"/></svg><span data-i18n>À suivre</span></button>
       <button class="icon-btn" id="npBtnRepeat">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
       </button>
     </div>
   </div>
+
+  <dialog id="queueSheet" aria-labelledby="queueTitle">
+    <div class="queue-head"><h2 id="queueTitle" data-i18n>À suivre</h2><button aria-label="Fermer" id="queueClose">×</button></div>
+    <div id="queueItems"></div>
+  </dialog>
 
   <!-- Track Options Sheet -->
   <div class="options-overlay" id="optionsOverlay" hidden>
@@ -450,6 +461,7 @@
   <script src="./js/identify.js"></script>
   <script src="./js/mobile-interactions.js"></script>
   <script src="./js/audio-import.js"></script>
+  <script src="./js/listening.js"></script>
   <script src="./js/app.js"></script>
   <script src="./js/ratings.js"></script>
 </body>
