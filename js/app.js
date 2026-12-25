@@ -249,12 +249,14 @@
   const settingsPanelContent = $('#settingsPanelContent');
   function setTheme(theme) {
     document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('wave.theme',theme); } catch {}
     if (!$('.main-content')?.classList.contains('playlist-open')) {
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#fafafa' : '#0a0a0a');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f8f8fa' : '#0e0f12');
     }
-    $$('.settings-theme-choice').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.theme === theme)));
+    $$('.settings-theme-choice[data-theme]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.theme === theme)));
   }
-  DB.getSetting('theme').then(theme => setTheme(theme === 'light' ? 'light' : 'dark'));
+  setTheme((await DB.getSetting('theme')) === 'light' ? 'light' : 'dark');
+  document.documentElement.dataset.type = await DB.getSetting('typeSize') === 'large' ? 'large' : 'normal';
   settingsBtn.addEventListener('click', () => {
     settingsMain.hidden = false; settingsPanel.hidden = true;
     WaveMotion.open(settingsOverlay);
@@ -275,6 +277,20 @@
         settingsPanelContent.appendChild(button);
       }
       setTheme(document.documentElement.dataset.theme || 'dark');
+      const size = document.createElement('button');
+      size.className = 'settings-theme-choice';
+      size.dataset.i18n = '';
+      size.textContent = 'Texte agrandi';
+      size.setAttribute('aria-pressed',String(document.documentElement.dataset.type === 'large'));
+      size.onclick = async () => {
+        const value = document.documentElement.dataset.type === 'large' ? 'normal' : 'large';
+        document.documentElement.dataset.type = value;
+        try { localStorage.setItem('wave.type',value); } catch {}
+        size.setAttribute('aria-pressed',String(value === 'large'));
+        scheduleLists();
+        await DB.setSetting('typeSize',value);
+      };
+      settingsPanelContent.append(size);
     } else if (panel === 'languages') {
       WaveI18n.renderPicker(settingsPanelContent);
     } else if (panel === 'legal') {
@@ -712,7 +728,7 @@
       span.textContent = label;
       btn.appendChild(span);
       btn.addEventListener('click', () => { closeOptionsSheet(); handler(); });
-      optionsList.appendChild(btn);
+      optionsList.insertBefore(btn,cls === 'danger' ? null : optionsList.querySelector('.danger'));
       return btn;
     };
 
@@ -784,7 +800,7 @@
 
     if (track.userImported) {
       if(WaveIdentify.canIdentify(track)) {
-      const identifyButton=addItem('', 'Rechercher et corriger les informations', '', async () => {
+      const identifyButton=addItem('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>', 'Rechercher et corriger les informations', '', async () => {
         const snapshot={...track};
         if(!await showConfirm('Rechercher ce morceau et corriger son titre et son artiste ? Si nécessaire, le fichier (25 Mo maximum) sera envoyé au serveur pour reconnaissance audio. Tu pourras rétablir les informations d’origine.',{label:'Confirmer la correction',destructive:false})) return;
         const queued=await WaveIdentify.retry(snapshot,true,true);
@@ -792,7 +808,7 @@
       });
       identifyButton.dataset.identifyAction='true';
       }
-      if(track.originalMetadata) addItem('', 'Rétablir les informations d’origine', '', async () => {
+      if(track.originalMetadata) addItem('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>', 'Rétablir les informations d’origine', '', async () => {
         const updated=await DB.updateUserTrack(track.id,{...track.originalMetadata,metadataLocked:true,identification:{status:'restored'}});
         if(updated) await refreshIdentifiedTrack(updated);
       });
